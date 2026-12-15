@@ -1,0 +1,149 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR',
+    'Malgun Gothic', sans-serif;
+
+  --color-ivory: #f6f0e4;
+  --color-paper: #fffcf6;
+  --color-sand: #ede3d1;
+  --color-sand-dark: #e0d3bc;
+  --color-line: #e2d6c1;
+  --color-ink: #2a2520;
+  --color-ink-soft: #4a4238;
+  --color-muted: #7b6f61;
+
+  --color-sky-50: #eef4fb;
+  --color-sky-100: #dce8f7;
+  --color-sky-200: #bcd3ee;
+  --color-sky-500: #3a72b8;
+  --color-sky-600: #2f5f9c;
+  --color-sky-700: #244b7d;
+
+  --color-tang-50: #fff4e8;
+  --color-tang-100: #fde5cc;
+  --color-tang-200: #f8c9a0;
+  --color-tang-500: #e07a2f;
+  --color-tang-600: #c4661f;
+  --color-tang-700: #9c4f15;
+
+  --color-leaf-50: #ecf6ef;
+  --color-leaf-500: #3e8e63;
+  --color-leaf-600: #317352;
+  --color-brick-50: #fbefec;
+  --color-brick-500: #c65a4a;
+  --color-brick-600: #a8473a;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 1px 2px rgba(60, 40, 20, 0.12), 0 8px 18px -10px rgba(60, 40, 20, 0.45);
+  --shadow-panel: 0 1px 2px rgba(60, 40, 20, 0.06), 0 10px 30px -18px rgba(60, 40, 20, 0.35);
+  --shadow-lift: 0 2px 4px rgba(60, 40, 20, 0.12), 0 18px 30px -14px rgba(60, 40, 20, 0.55);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-ivory);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  word-break: keep-all;
+  overscroll-behavior: none;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: default;
+}
+
+/* 은은한 종이 질감 (그라데이션 대신 아주 옅은 점 패턴) */
+.paper-bg {
+  background-color: var(--color-ivory);
+  background-image: radial-gradient(rgba(120, 90, 50, 0.06) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* ───── 카드 뒤집기 ───── */
+.flip {
+  perspective: 1000px;
+}
+.flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+.flip-inner.is-up {
+  transform: rotateY(180deg);
+}
+.face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: inherit;
+}
+.face-front {
+  transform: rotateY(180deg);
+}
+
+.card-back-blue {
+  background-color: var(--color-sky-500);
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 11px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 11px);
+}
+.card-back-orange {
+  background-color: var(--color-tang-500);
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 11px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 11px);
+}
+
+@keyframes soft-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(58, 114, 184, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(58, 114, 184, 0);
+  }
+}
+.pulse-ring {
+  animation: soft-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+.nudge {
+  animation: nudge 0.25s ease-in-out 2;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-inner {
+    transition-duration: 0.01s;
+  }
+}

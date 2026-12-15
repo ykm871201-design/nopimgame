@@ -1,0 +1,141 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "rooms": {
+      ".indexOn": ["expiresAt"],
+      "$roomId": {
+        ".read": "auth != null && (data.child('ownerUid').val() === auth.uid || root.child('members').child($roomId).child(auth.uid).exists())",
+        "title": {
+          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "groupingMode": {
+          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
+          ".validate": "newData.val() === 'random' || newData.val() === 'manual' || newData.val() === 'self'"
+        },
+        "groupsLocked": {
+          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
+          ".validate": "newData.isBoolean()"
+        },
+        "settings": {
+          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['groupSize', 'difficulty', 'turnSeconds'])",
+          "groupSize": { ".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 6" },
+          "groupCount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 15" },
+          "difficulty": { ".validate": "newData.val() === 'easy' || newData.val() === 'normal' || newData.val() === 'hard' || newData.val() === 'challenge'" },
+          "timeLimitOn": { ".validate": "newData.isBoolean()" },
+          "turnSeconds": { ".validate": "newData.isNumber() && newData.val() >= 10 && newData.val() <= 120" },
+          "previewOn": { ".validate": "newData.isBoolean()" },
+          "previewSeconds": { ".validate": "newData.isNumber() && newData.val() >= 3 && newData.val() <= 30" },
+          "soundOn": { ".validate": "newData.isBoolean()" },
+          "showRanking": { ".validate": "newData.isBoolean()" },
+          "bonusTurn": { ".validate": "newData.isBoolean()" },
+          "orderMode": { ".validate": "newData.val() === 'rps' || newData.val() === 'random'" },
+          "wordIds": {
+            "$i": { ".validate": "newData.isString() && newData.val().length <= 64" }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "members": {
+      "$roomId": {
+        ".read": "auth != null && (data.child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)",
+        "$uid": {
+          "groupId": {
+            ".write": "auth != null && data.parent().exists() && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid",
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "ready": {
+            ".write": "auth != null && auth.uid === $uid && data.parent().child('status').val() === 'active'",
+            ".validate": "newData.isBoolean()"
+          }
+        }
+      }
+    },
+
+    "groups": {
+      "$roomId": {
+        ".read": "auth != null && (root.child('members').child($roomId).child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)",
+        ".write": "auth != null && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid",
+        "$groupId": {
+          ".validate": "newData.hasChildren(['name', 'order'])",
+          "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20" },
+          "order": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "presence": {
+      "$roomId": {
+        ".read": "auth != null && (root.child('members').child($roomId).child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && root.child('members').child($roomId).child($uid).exists()",
+          ".validate": "newData.hasChildren(['online', 'lastSeen'])",
+          "online": { ".validate": "newData.isBoolean()" },
+          "lastSeen": { ".validate": "newData.isNumber() && newData.val() <= now + 60000" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "games": {
+      "$roomId": {
+        "$groupId": {
+          "pub": {
+            ".read": "auth != null && (data.child('players').child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)"
+          }
+        }
+      }
+    },
+
+    "roomWords": {
+      "$roomId": {
+        ".read": "auth != null && (root.child('members').child($roomId).child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)"
+      }
+    },
+
+    "results": {
+      "$roomId": {
+        ".read": "auth != null && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid"
+      }
+    },
+
+    "wordSets": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider !== 'anonymous'",
+        "$setId": {
+          "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "words": {
+            "$wordId": {
+              ".validate": "newData.hasChildren(['plain', 'honorific'])",
+              "plain": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 12" },
+              "honorific": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 12" },
+              "example": { ".validate": "newData.isString() && newData.val().length <= 80" },
+              "difficulty": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 3" },
+              "$other": { ".validate": false }
+            }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "teacherRooms": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+
+    "teacherPrefs": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}
