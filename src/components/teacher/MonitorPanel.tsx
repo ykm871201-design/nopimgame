@@ -31,9 +31,10 @@ export function MonitorPanel({
   const words = useLive<Record<string, RoomWord>>(`roomWords/${roomId}`);
 
   const call = async (key: string, action: string, payload: Record<string, unknown> = {}, ok?: string) => {
+    if (busy) return false;
     setBusy(key);
     try {
-      await rpc(action, { roomId, ...payload });
+      await rpc(action, { roomId, expectedRound: room.round, ...payload });
       if (ok) toast(ok, 'success');
       return true;
     } catch (e) {
@@ -137,22 +138,27 @@ function GroupCard({ roomId, gid, presence, onWatch }: { roomId: string; gid: st
   const game = useGame(roomId, gid);
   const now = useServerNow(1000);
   useTickDriver(roomId, gid, game.data, null, 'teacher', presence);
+  const [acting, setActing] = useState(false);
   const g = game.data;
   if (!g) return <Panel className="h-48 animate-pulse p-4" />;
   const total = g.pairCount * 2;
   const claimed = Object.keys(g.claimed || {}).length;
   const uids = g.order?.length ? g.order : Object.keys(g.players);
-  const offline = uids.filter((u) => !g.removed?.[u] && presence[u]?.online === false);
+  const offline = uids.filter((u) => !g.removed?.[u] && !presence[u]?.online);
   const done = g.phase === 'finished';
   const eff = g.paused && g.pausedAt ? g.pausedAt : now;
   const left = g.turn?.deadline ? Math.max(0, Math.ceil((g.turn.deadline - Math.max(eff, g.turn.startedAt)) / 1000)) : null;
 
   const act = async (action: string, payload: Record<string, unknown>, ok: string) => {
+    if (!g || acting) return;
+    setActing(true);
     try {
-      await rpc(action, { roomId, groupId: gid, ...payload });
+      await rpc(action, { roomId, groupId: gid, instance: g.instance, expectedV: g.v, ...payload });
       toast(ok, 'success');
     } catch (e) {
       toast((e as Error).message, 'error');
+    } finally {
+      setActing(false);
     }
   };
 
@@ -189,7 +195,7 @@ function GroupCard({ roomId, gid, presence, onWatch }: { roomId: string; gid: st
           const isWinner = done && g.final?.winners.includes(u);
           return (
             <li key={u} className={cx('flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm', turn ? 'bg-sky-50 ring-1 ring-sky-500' : 'bg-paper', removed && 'opacity-45')}>
-              <Dot on={presence[u]?.online !== false} />
+              <Dot on={!!presence[u]?.online} />
               <span className="font-semibold">
                 {g.players[u]?.number}번 {g.players[u]?.name}
               </span>
@@ -214,11 +220,12 @@ function GroupCard({ roomId, gid, presence, onWatch }: { roomId: string; gid: st
         })}
       </ul>
       <div className="mt-auto flex gap-2">
-        <Button size="sm" disabled={done || g.phase !== 'playing'} onClick={() => act('skipTurn', {}, '다음 학생에게 차례를 넘겼어요.')}>
+        <Button size="sm" disabled={acting || done || g.phase !== 'playing'} onClick={() => act('skipTurn', {}, '다음 학생에게 차례를 넘겼어요.')}>
           <SkipForward className="size-4" /> 차례 건너뛰기
         </Button>
         <Button
           size="sm"
+          disabled={acting}
           variant="ghost"
           onClick={async () => {
             if (await confirm({ title: `${g.groupName} 게임을 초기화할까요?`, body: '이 모둠의 점수와 카드가 처음 상태로 돌아가고 새로 섞여요. 지금 모둠 구성원으로 다시 시작해요.', ok: '초기화', danger: true }))

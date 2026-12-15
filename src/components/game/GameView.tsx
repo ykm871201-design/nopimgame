@@ -7,18 +7,7 @@ import { ResultView } from './ResultView';
 import { ReviewQuiz } from './ReviewQuiz';
 
 /** 게임 단계(가위바위보 → 카드 놀이 → 결과/복습)에 맞는 화면을 고른다. 학생 화면과 교사 관전 화면이 함께 쓴다. */
-export function GameView({
-  roomId,
-  groupId,
-  game,
-  myUid,
-  presence,
-  words,
-  showRanking,
-  waitingOthers,
-  spectator,
-  topRight,
-}: {
+interface GameViewProps {
   roomId: string;
   groupId: string;
   game: GamePub;
@@ -29,18 +18,38 @@ export function GameView({
   waitingOthers: boolean;
   spectator?: boolean;
   topRight?: ReactNode;
-}) {
+}
+
+export function GameView(props: GameViewProps) {
+  const { game, roomId, groupId } = props;
+  return <GameSession key={`${roomId}:${groupId}:${game.instance ?? game.startedAt}`} {...props} />;
+}
+
+function GameSession({
+  roomId,
+  groupId,
+  game,
+  myUid,
+  presence,
+  words,
+  showRanking,
+  waitingOthers,
+  spectator,
+  topRight,
+}: GameViewProps) {
   const now = useServerNow(250);
   const eff = game.paused && game.pausedAt ? game.pausedAt : now;
-  const [review, setReview] = useState(false);
+  const [review, setReview] = useState<{ words: Record<string, RoomWord>; focus: string[] } | null>(null);
+  const beginReview = () => {
+    if (words && myUid) setReview({ words, focus: Object.keys(game.final?.stats[myUid]?.missed ?? {}) });
+  };
 
   if (game.phase === 'rps' || (game.phase === 'playing' && game.rps?.last?.outcome === 'decided' && eff < game.rps.openAt)) {
     return <RpsStage roomId={roomId} groupId={groupId} game={game} myUid={myUid} spectator={spectator} />;
   }
   if (game.phase === 'finished' && game.final && eff >= (game.endedAt ?? 0)) {
     if (review && !spectator) {
-      const missed = myUid ? Object.keys(game.final.stats[myUid]?.missed ?? {}) : [];
-      return <ReviewQuiz words={words} focus={missed} onClose={() => setReview(false)} />;
+      return <ReviewQuiz {...review} onClose={() => setReview(null)} />;
     }
     return (
       <ResultView
@@ -49,7 +58,7 @@ export function GameView({
         words={words}
         showRanking={spectator ? true : showRanking}
         waitingOthers={waitingOthers}
-        onReview={spectator ? undefined : () => setReview(true)}
+        onReview={spectator || !words ? undefined : beginReview}
       />
     );
   }

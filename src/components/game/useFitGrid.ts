@@ -11,14 +11,23 @@ export function useFitGrid(count: number, aspect = 1.32, gap = 10) {
       const W = el.clientWidth;
       const H = el.clientHeight;
       if (!W || !H || !count) return;
-      const g = W < 360 ? 6 : gap;
+      const g = H < 190 ? 4 : W < 360 ? 6 : gap;
+      let bestScore = 0;
       let best = { cols: 1, w: 0, h: 0, gap: g };
       for (let cols = 1; cols <= count; cols++) {
         const rows = Math.ceil(count / cols);
         const cw = (W - g * (cols - 1)) / cols;
         const ch = (H - g * (rows - 1)) / rows;
-        const w = Math.min(cw, ch * aspect);
-        if (w > best.w) best = { cols, w: Math.floor(w), h: Math.floor(w / aspect), gap: g };
+        if (cw < 1 || ch < 1) continue;
+        // 빈 칸을 줄이고 좁은 화면에서는 긴 낱말을 위해 카드의 가로 비율을 늘린다.
+        const w = Math.floor(Math.min(cw, ch * 2.2));
+        const h = Math.floor(Math.min(ch, cw / 0.98));
+        const ratioPenalty = Math.abs(Math.log((w / h) / aspect));
+        const score = w * h / (1 + ratioPenalty * 0.45);
+        if (score > bestScore) {
+          bestScore = score;
+          best = { cols, w, h, gap: g };
+        }
       }
       setFit(best);
     };

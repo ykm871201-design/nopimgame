@@ -1,5 +1,5 @@
 import { memo, forwardRef } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Compass, Sun } from 'lucide-react';
 import { cx } from '../ui';
 import type { Side } from '../../../shared/types';
 
@@ -25,7 +25,15 @@ export const MemoryCard = memo(
   ) {
     const blue = side === 'L';
     const faceUp = state === 'up' || state === 'match' || state === 'miss';
-    const fontSize = Math.max(14, Math.min(34, Math.min(width / ((word?.length ?? 2) + 1.2), height * 0.36)));
+    const length = word?.length || 2;
+    let fontSize = 0;
+    for (let lines = 1; lines <= Math.min(4, length); lines++) {
+      const widthLimit = (width - 12) / Math.ceil(length / lines);
+      const heightLimit = (height - 6) / (1.2 * lines);
+      fontSize = Math.max(fontSize, Math.floor(Math.min(36, widthLimit, heightLimit)));
+      if (fontSize >= 19 || (length <= 4 && fontSize >= 14)) break;
+    }
+    const Symbol = blue ? Compass : Sun;
 
     if (state === 'empty') {
       return (
@@ -68,7 +76,7 @@ export const MemoryCard = memo(
             )}
           >
             <span className="absolute inset-[7px] rounded-lg border-2 border-white/35" />
-            <span className="size-3.5 rotate-45 rounded-[3px] border-2 border-white/60" />
+            <Symbol aria-hidden size={Math.min(54, height * 0.46)} strokeWidth={1.8} className="text-white/90" />
           </span>
           {/* 앞면 */}
           <span
@@ -79,10 +87,10 @@ export const MemoryCard = memo(
               state === 'miss' && 'opacity-95',
             )}
           >
-            <span className="font-extrabold leading-tight tracking-tight" style={{ fontSize }}>
+            <span className="card-word font-extrabold leading-tight tracking-tight" style={{ fontSize }}>
               {word}
             </span>
-            {state === 'match' && (
+            {state === 'match' && width > 100 && height > 65 && (
               <span className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-leaf-500 text-white">
                 <Check className="size-3.5" strokeWidth={3} />
               </span>

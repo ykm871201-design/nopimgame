@@ -63,8 +63,8 @@ export function ResultView({
           <p className="text-sm font-semibold text-muted">
             {game.groupName} · {final.endedBy === 'forced' ? '선생님이 놀이를 마쳤어요' : '모든 카드를 찾았어요'}
           </p>
-          <h1 className="mt-1 flex items-center justify-center gap-2 text-3xl font-extrabold">
-            {showRanking && winners.length > 0 && <Trophy className="size-8 text-tang-500" />}
+          <h1 className="mt-1 flex items-center justify-center gap-2 text-balance text-2xl font-extrabold sm:text-3xl">
+            {showRanking && winners.length > 0 && <Trophy className="size-8 shrink-0 text-tang-500" />}
             {headline}
           </h1>
         </motion.div>
@@ -141,13 +141,13 @@ export function ResultView({
         </div>
 
         {onReview && (
-          <Panel className="flex flex-col items-center gap-3 p-5 text-center sm:flex-row sm:text-left">
-            <BookOpenCheck className="size-9 shrink-0 text-sky-500" />
-            <div className="flex-1">
+          <Panel className="sticky bottom-2 flex flex-col items-center gap-3 p-3 text-center sm:static sm:flex-row sm:p-5 sm:text-left">
+            <BookOpenCheck className="hidden size-9 shrink-0 text-sky-500 sm:block" />
+            <div className="hidden flex-1 sm:block">
               <p className="font-bold">{waitingOthers ? '다른 모둠이 끝날 때까지 높임말 복습을 해 볼까요?' : '높임말 복습 퀴즈로 한 번 더 익혀 봐요.'}</p>
               <p className="text-sm text-muted">본래의 낱말을 보고 알맞은 높임의 뜻이 있는 낱말을 골라요.</p>
             </div>
-            <Button variant="blue" size="lg" onClick={onReview}>
+            <Button variant="blue" size="lg" className="w-full sm:w-auto" onClick={onReview}>
               복습 퀴즈 하기
             </Button>
           </Panel>

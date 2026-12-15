@@ -306,7 +306,8 @@ async function main() {
       s,
       bot: runBot(s, roomId, gid, {
         pairs,
-        rpsChoice: gid === groupIds[0] ? (round) => (round === 1 ? 'rock' : undefined) : undefined,
+        rpsChoice: (round) => gid === groupIds[0] && round === 1 ? 'rock'
+          : uid === uids.find((u) => groupOf(u) === gid) ? 'rock' : 'scissors',
         idleOnce: gid === groupIds[1] && uid === uids.find((u) => groupOf(u) === groupIds[1]),
       }),
     });
@@ -405,7 +406,7 @@ async function main() {
       `${g.groupName}: 점수 합 ${total}=${g.pairCount}쌍, 우승 ${winners.length}명${winners.length > 1 ? '(공동 우승)' : ''}`,
     );
   }
-  const results = (await get(ref(teacher.db, `results/${roomId}/r1`))).val();
+  const results = await waitFor(teacher.db, `results/${roomId}/r1`, (r) => Object.keys(r || {}).length === groupIds.length);
   ok(results && Object.keys(results).length === groupIds.length, '교사 결과(results)에 모든 모둠 기록');
   const totalFlips = bots.reduce((a, b) => a + b.bot.stats.flips, 0);
   log(`  · 카드 선택 요청 ${totalFlips}회, 거부 ${bots.reduce((a, b) => a + b.bot.stats.rejected, 0)}회`);
@@ -413,7 +414,10 @@ async function main() {
   // 10. 재경기
   log('10) 같은 모둠으로 다시 하기');
   bots.forEach((b) => b.bot.stop());
-  const re = await teacher.rpc('rematch', { roomId });
+  const replay = { roomId, expectedRound: 1, reqId: 'rematch-2' };
+  const re = await teacher.rpc('rematch', replay);
+  const retried = await teacher.rpc('rematch', replay);
+  ok(retried.ok && retried.round === 2, '재경기 응답 유실 후 재시도해도 같은 판 유지');
   ok(re.ok && re.round === 2 && re.groups === groupIds.length, '2번째 판 생성 (같은 모둠)');
   const g2new = (await get(ref(teacher.db, `games/${roomId}/${groupIds[0]}/pub`))).val();
   ok(g2new.round === 2 && g2new.phase === 'rps' && Object.values(g2new.scores).every((x) => x === 0), '새 판은 0점에서 시작');
@@ -445,6 +449,10 @@ async function main() {
   const back = (await get(ref(offStudent.db, `games/${roomId}/${gid0}/pub`))).val();
   ok(back && back.v === after.v && back.players[offUid], '재접속하면 같은 게임 상태를 그대로 다시 받음');
 
+  const op = { roomId, groupId: gid0, reqId: 'skip-once', instance: after.instance, expectedV: after.v };
+  const once = await teacher.rpc('skipTurn', op);
+  const twice = await teacher.rpc('skipTurn', op);
+  ok(once.ok && twice.ok && once.v === after.v + 1 && twice.v === once.v, '동일한 차례 넘기기는 한 번만 반영');
   const end = await teacher.rpc('endAll', { roomId });
   ok(end.ok, '전체 강제 종료');
   const r3 = (await get(ref(teacher.db, `results/${roomId}/r3`))).val();

@@ -93,6 +93,22 @@ describe('가위바위보 판정', () => {
 });
 
 describe('가위바위보 진행', () => {
+  it('제출 전에 한 명만 남으면 빈 선택으로 순서를 결정한다', () => {
+    const g = removePlayer(make({}, 6, players.slice(0, 2)), 'uB', 2000, seeded());
+    expect(g.pub.order).toEqual(['uA']);
+    expect(g.pub.rps!.last!.choices).toStrictEqual({});
+  });
+
+  it('제출과 자동 선택의 허용 구간은 겹치지 않는다', () => {
+    const g = make();
+    const { openAt, deadline } = g.pub.rps!;
+    const submit = (at: number) => submitRps(g, 'uA', 'paper', at, seeded());
+    expect(() => submit(openAt - 1)).toThrow(GameError);
+    expect(submit(deadline - 1).pub.rps!.submitted.uA).toBe(true);
+    expect(() => tick(g, deadline - 1, seeded())).toThrow(GameError);
+    expect(() => submit(deadline)).toThrow(GameError);
+    expect(tick(g, deadline, seeded()).pub.rps!.last!.auto.uA).toBe(true);
+  });
   it('동점 → 승자끼리 재대결 → 첫 순서 결정, 나머지는 무작위', () => {
     let g = roundTrip(make());
     expect(g.pub.phase).toBe('rps');

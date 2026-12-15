@@ -19,8 +19,8 @@ export function useTickDriver(
   const [retry, setRetry] = useState(0);
   const turnUid = game?.turn?.uid ?? null;
   const tp = turnUid ? presence?.[turnUid] : undefined;
-  const tpOnline = tp ? !!tp.online : true;
-  const tpLastSeen = tp?.lastSeen ?? 0;
+  const tpOnline = presence === null || !!tp?.online;
+  const tpLastSeen = tp?.lastSeen ?? game?.startedAt ?? 0;
 
   useEffect(() => {
     if (!game || game.paused || game.phase === 'finished') return;
@@ -47,7 +47,7 @@ export function useTickDriver(
     let alive = true;
     const timer = setTimeout(
       () => {
-        rpc<{ stale?: boolean }>('tick', { roomId, groupId, v, offlineUid })
+        rpc<{ stale?: boolean }>('tick', { roomId, groupId, v, offlineUid, instance: game.instance })
           .then((r) => {
             // 시계 차이 등으로 아직 처리되지 않았다면 잠시 뒤 다시 시도
             if (r.stale && alive) setTimeout(() => alive && setRetry((x) => x + 1), 2500);
@@ -61,5 +61,5 @@ export function useTickDriver(
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, groupId, game?.v, game?.paused, game?.phase, myUid, role, tpOnline, tpLastSeen, retry]);
+  }, [roomId, groupId, game?.instance, game?.v, game?.paused, game?.phase, myUid, role, tpOnline, tpLastSeen, retry]);
 }

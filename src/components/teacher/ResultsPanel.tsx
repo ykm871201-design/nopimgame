@@ -2,11 +2,9 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Crown, Download, Trash2 } from 'lucide-react';
 import type { GroupResult, Room, RoomWord } from '../../../shared/types';
-import { DEFAULT_WORDS } from '../../../shared/words';
 import { rpc } from '../../lib/api';
 import { downloadCsv } from '../../lib/csv';
 import { useLive } from '../../lib/hooks';
-import { useTeacherWords } from '../../lib/useTeacherWords';
 import { Badge, Button, cx, Panel, Segmented, useConfirm, useToast } from '../ui';
 
 type Results = Record<string, Record<string, GroupResult>>; // r1 -> groupId -> result
@@ -16,29 +14,21 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
   const toast = useToast();
   const confirm = useConfirm();
   const results = useLive<Results>(`results/${roomId}`);
-  const roomWords = useLive<Record<string, RoomWord>>(`roomWords/${roomId}`);
-  const { words } = useTeacherWords(room.ownerUid);
+  const history = useLive<Record<string, Record<string, RoomWord>>>(`roundWords/${roomId}`);
   const rounds = Object.keys(results.data || {}).sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)));
   const [pick, setPick] = useState<string | null>(null);
   const round = pick && rounds.includes(pick) ? pick : rounds[0];
   const data = round ? results.data![round] : null;
 
-  const wordOf = useMemo(() => {
-    const m: Record<string, { plain: string; honorific: string }> = {};
-    for (const w of DEFAULT_WORDS) m[w.id] = w;
-    for (const w of words) m[w.id] = w;
-    for (const [id, w] of Object.entries(roomWords.data || {})) m[id] = w;
-    return (id: string) => m[id];
-  }, [words, roomWords.data]);
+  const wordOf = useMemo(() => (id: string, r = round) =>
+    history.data?.[r]?.[id] ?? { plain: '원문 미보관', honorific: id }, [history.data, round]);
 
   const confused = useMemo(() => {
     const count: Record<string, number> = {};
     for (const g of Object.values(data || {}))
       for (const p of Object.values(g.players || {})) for (const [id, n] of Object.entries(p.missed || {})) count[id] = (count[id] || 0) + n;
-    return Object.entries(count)
-      .filter(([id]) => wordOf(id))
-      .sort((a, b) => b[1] - a[1]);
-  }, [data, wordOf]);
+    return Object.entries(count).sort((a, b) => b[1] - a[1]);
+  }, [data]);
   const maxMiss = confused[0]?.[1] ?? 1;
 
   const exportCsv = () => {
@@ -55,9 +45,9 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
             p.rank,
             p.tries,
             p.correct,
-            (p.found || []).map((id) => (wordOf(id) ? `${wordOf(id).plain}-${wordOf(id).honorific}` : id)).join(' / '),
+            (p.found || []).map((id) => (`${wordOf(id, r).plain}-${wordOf(id, r).honorific}`)).join(' / '),
             Object.keys(p.missed || {})
-              .map((id) => (wordOf(id) ? `${wordOf(id).plain}-${wordOf(id).honorific}` : id))
+              .map((id) => (`${wordOf(id, r).plain}-${wordOf(id, r).honorific}`))
               .join(' / '),
             g.endedBy === 'complete' ? '완료' : '강제 종료',
           ]);
@@ -92,7 +82,7 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
           <Segmented value={round ?? ''} onChange={setPick} options={rounds.map((r) => ({ value: r, label: `${r.slice(1)}번째 판` }))} />
         )}
         <div className="ml-auto flex gap-2">
-          <Button onClick={exportCsv} disabled={!rounds.length}>
+          <Button onClick={exportCsv} disabled={!rounds.length || history.loading || !!history.error}>
             <Download className="size-4" /> CSV 내려받기
           </Button>
           <Button variant="danger" onClick={removeRoom}>
@@ -101,6 +91,7 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
         </div>
       </Panel>
 
+      {history.error && <Panel className="p-4 text-brick-600">회차별 낱말을 읽지 못했어요. 연결 상태와 Firebase 규칙을 확인해 주세요.</Panel>}
       {!data ? (
         <Panel className="p-10 text-center text-muted">아직 끝난 게임이 없어요. 모둠 게임이 끝나면 여기에 결과가 모여요.</Panel>
       ) : (

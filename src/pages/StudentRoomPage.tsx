@@ -77,7 +77,7 @@ export function StudentRoomPage() {
       {r.status === 'lobby' || !me.data.groupId ? (
         <StudentLobby roomId={roomId} uid={uid!} me={me.data} room={r} presence={presence.data} />
       ) : (
-        <StudentGame roomId={roomId} uid={uid!} groupId={me.data.groupId} room={r} presence={presence.data} />
+        <StudentGame roomId={roomId} uid={uid!} groupId={me.data.groupId} room={r} presence={presence.loading || presence.error ? null : presence.data ?? {}} />
       )}
     </div>
   );
@@ -247,6 +247,20 @@ function StudentLobby({
           </Panel>
         )}
 
+        {room.status === 'lobby' && !selfMode && (
+          <div className="mx-auto mt-3 flex flex-wrap items-center justify-center gap-5 rounded-3xl bg-paper/65 px-6 py-4">
+            <img src="/explorer.svg" className="w-40 sm:w-56" alt="" />
+            <div className="text-center sm:text-left">
+              <h2 className="mb-3 text-lg font-extrabold">이렇게 짝을 찾아요</h2>
+              <div className="flex items-center justify-center gap-3 sm:justify-start">
+                <b className="rounded-xl border-2 border-sky-500 bg-sky-50 px-6 py-3 text-2xl text-sky-700">밥</b>
+                <span aria-hidden className="text-xl text-muted">→</span>
+                <b className="rounded-xl border-2 border-tang-500 bg-tang-50 px-6 py-3 text-2xl text-tang-700">진지</b>
+              </div>
+              <p className="mt-3 font-medium text-ink-soft">할머니께서 진지를 잡수세요.</p>
+            </div>
+          </div>
+        )}
         <motion.p
           animate={{ opacity: [0.55, 1, 0.55] }}
           transition={{ repeat: Infinity, duration: 2.4 }}

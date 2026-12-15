@@ -34,18 +34,25 @@ const STUDENTS = [
 
 const errors = [];
 async function main() {
-  const browser = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8', LANG: 'ko_KR.UTF-8' } });
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, env: { ...process.env, LC_ALL: 'C.UTF-8', LANG: 'ko_KR.UTF-8' } });
   const newPage = async (viewport) => {
     const ctx = await browser.newContext({ viewport, deviceScaleFactor: SCALE, hasTouch: viewport.width < 1300 });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => m.type() === 'error' && !/permission_denied|PERMISSION_DENIED|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+    page.on('console', (m) => m.type() === 'error' && !/permission_denied|PERMISSION_DENIED|Failed to load resource/.test(m.text()) && errors.push(`${m.text()} (${m.location().url}:${m.location().lineNumber})`));
     return page;
   };
 
   console.log('\n▶ 브라우저 E2E\n');
   // 선생님
   const T = await newPage({ width: 1366, height: 900 });
+  await T.goto(BASE);
+  await T.evaluate(() => document.fonts.ready);
+  await shot(T, 'home');
+  const mobile = await newPage({ width: 390, height: 844 });
+  await mobile.goto(BASE);
+  await shot(mobile, 'home-mobile');
+  await mobile.close();
   await T.goto(`${BASE}/teacher`);
   await T.getByText('이메일로 가입하기').click();
   await T.getByPlaceholder('이름 (예: 김하늘 선생님)').fill('김하늘 선생님');
@@ -62,6 +69,13 @@ async function main() {
   await T.getByRole('button', { name: '게임 설정' }).click();
   await T.getByRole('button', { name: /쉬움/ }).click();
   await shot(T, 'teacher-settings');
+  const words = T.locator('button').filter({hasText: '→'});
+  for (const button of await words.all()) await button.click();
+  await T.getByText(/0쌍 선택/).waitFor();
+  await T.getByRole('button', { name: '대기방 · 모둠 편성' }).click();
+  ok(await T.getByRole('button', { name: '게임 시작' }).isDisabled(), '마지막 낱말을 해제하면 시작 불가');
+  await T.getByRole('button', { name: '게임 설정' }).click();
+  await T.getByRole('button', { name: '모두 선택' }).click();
   await T.getByRole('button', { name: '대기방 · 모둠 편성' }).click();
 
   // 학생 접속 (QR코드 URL 과 같은 /j/코드 주소)
@@ -125,6 +139,8 @@ async function main() {
       if (!mine) continue;
       if (!shotBoard) {
         shotBoard = true;
+        await shot(S[4].page, 'board-mobile');
+        await shot(S[0].page, 'board-tablet');
         await shot(p, `student-myturn-${s.viewport.width}x${s.viewport.height}`);
         let other = null;
         for (const x of S) if (x !== s && (await x.page.getByText('친구의 차례야!').isVisible().catch(() => false))) other = x;
@@ -154,8 +170,8 @@ async function main() {
       paused = true;
       await T.getByRole('button', { name: '전체 일시 정지' }).click();
       await S[1].page.getByText(/잠시 멈췄어요/).first().waitFor({ timeout: 8000 }).catch(async (e) => {
-        await T.screenshot({ path: '/tmp/claude-0/s/014614207729/scratchpad/fail-T.png' });
-        await S[1].page.screenshot({ path: '/tmp/claude-0/s/014614207729/scratchpad/fail-S1.png' });
+        await shot(T, 'fail-teacher');
+        await shot(S[1].page, 'fail-student');
         throw e;
       });
       ok(true, '교사 일시 정지 → 학생 화면에 정지 안내');
@@ -186,10 +202,19 @@ async function main() {
   await shot(S[4].page, 'student-result-phone');
   await S[0].page.getByRole('button', { name: '복습 퀴즈 하기' }).click();
   await S[0].page.getByText('이 낱말을 높여 말하면?').waitFor();
-  await S[0].page.locator('.grid button').first().click();
-  await sleep(300);
+  const question = S[0].page.getByTestId('question');
+  const before = await question.innerText();
+  await sleep(3000);
+  ok(before === await question.innerText(), '3초간 문제와 보기 유지');
+  await question.locator('.grid button').first().click();
+  await question.getByText(/정답이에요|알맞은 높임말은/).waitFor();
+  const answered = await question.innerText();
+  await sleep(3000);
+  ok(answered === await question.innerText(), '3초간 정오 판정과 예문 유지');
   await shot(S[0].page, 'student-review');
-  ok(true, '복습 퀴즈 진행');
+  await question.getByRole('button', {name: '다음 문제'}).click();
+  await S[0].page.getByText('2 / 6').waitFor();
+  ok(true, '복습 퀴즈 한 문제씩 진행');
 
   await T.getByRole('button', { name: '결과 발표' }).click();
   await T.getByRole('button', { name: '결과 발표' }).last().click();

@@ -7,7 +7,7 @@ import {
   indexedDBLocalPersistence,
   initializeAuth,
 } from 'firebase/auth';
-import { connectDatabaseEmulator, getDatabase, onValue, ref } from 'firebase/database';
+import { connectDatabaseEmulator, forceWebSockets, getDatabase, onValue, ref } from 'firebase/database';
 
 const env = import.meta.env;
 
@@ -32,6 +32,8 @@ export const db = getDatabase(app);
 export const useEmulators = env.VITE_USE_EMULATORS === 'true';
 
 if (useEmulators) {
+  // 로컬 에뮬레이터의 장기 폴링 iframe은 최신 브라우저에서 unload 경고를 발생시킨다.
+  forceWebSockets();
   const host = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname;
   connectAuthEmulator(auth, `http://${host}:9099`, { disableWarnings: true });
   connectDatabaseEmulator(db, host, 9000);

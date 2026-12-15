@@ -3,6 +3,7 @@ import { ref, update } from 'firebase/database';
 import { AlertTriangle, Check, Lock, LockOpen, Play, Plus, Shuffle, Trash2, UserX, X } from 'lucide-react';
 import { assignRandom, planGroups } from '../../../shared/grouping';
 import { normalizeSettings, type Group, type GroupingMode, type Member, type Presence, type Room } from '../../../shared/types';
+import { useTeacherWords } from '../../lib/useTeacherWords';
 import { db } from '../../lib/firebase';
 import { rpc } from '../../lib/api';
 import { Badge, Button, cx, Dot, Panel, Segmented, Stepper, Toggle, useConfirm, useToast } from '../ui';
@@ -27,6 +28,8 @@ export function LobbyPanel({
   const toast = useToast();
   const confirm = useConfirm();
   const settings = normalizeSettings(room.settings);
+  const { words, loading: wordsLoading } = useTeacherWords(room.ownerUid);
+  const enoughWords = words.filter((word) => !settings.wordIds?.length || settings.wordIds.includes(word.id)).length >= 2;
   const [selected, setSelected] = useState<string | null>(null);
   const [onlineOnly, setOnlineOnly] = useState(true);
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -46,6 +49,7 @@ export function LobbyPanel({
   const setMode = (mode: GroupingMode) => update(ref(db, `rooms/${roomId}`), { groupingMode: mode }).catch((e) => toast(e.message, 'error'));
 
   const move = async (uid: string, gid: string | null) => {
+    if (locked) return;
     setSelected(null);
     if (gid && byGroup(gid).length >= 6 && members[uid]?.groupId !== gid) {
       toast('한 모둠은 6명까지예요.', 'error');
@@ -159,7 +163,7 @@ export function LobbyPanel({
     if (!ok) return;
     setStarting(true);
     try {
-      const r = await rpc<{ pairs: number; wanted: number }>('startGames', { roomId });
+      const r = await rpc<{ pairs: number; wanted: number }>('startGames', { roomId, expectedRound: room.round });
       if (r.pairs < r.wanted) toast(`고른 낱말이 ${r.pairs}쌍이라 ${r.pairs}쌍으로 시작했어요.`);
       onStarted();
     } catch (e) {
@@ -174,12 +178,13 @@ export function LobbyPanel({
   const chip = ([uid, m]: Entry) => (
     <div
       key={uid}
-      draggable
+      aria-disabled={locked}
+      draggable={!locked}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', uid);
         e.dataTransfer.effectAllowed = 'move';
       }}
-      onClick={() => setSelected(selected === uid ? null : uid)}
+      onClick={() => !locked && setSelected(selected === uid ? null : uid)}
       className={cx(
         'flex cursor-grab select-none items-center gap-2 rounded-lg border bg-white px-2.5 py-1.5 text-sm font-semibold shadow-sm active:cursor-grabbing',
         selected === uid ? 'border-sky-500 ring-2 ring-sky-500/30' : 'border-line',
@@ -223,7 +228,7 @@ export function LobbyPanel({
           <Badge tone={tooSmall ? 'orange' : gid && list.length > settings.groupSize ? 'red' : 'neutral'}>{list.length}명</Badge>
           <span className="ml-auto flex items-center">{extra}</span>
         </div>
-        {selected && members[selected]?.groupId !== gid && (
+        {!locked && selected && members[selected]?.groupId !== gid && (
           <button onClick={() => move(selected, gid)} className="mb-2 rounded-lg border-2 border-dashed border-sky-500 bg-sky-50 py-1.5 text-sm font-bold text-sky-700">
             여기로 옮기기
           </button>
@@ -315,7 +320,8 @@ export function LobbyPanel({
             {locked ? <LockOpen className="size-4" /> : <Lock className="size-4" />}
             {locked ? '모둠 확정 풀기' : '모둠 확정'}
           </Button>
-          <Button variant="primary" size="lg" onClick={start} loading={starting}>
+          {!wordsLoading && !enoughWords && <span className="text-sm font-bold text-brick-600">게임 설정에서 낱말을 2쌍 이상 골라 주세요.</span>}
+          <Button variant="primary" size="lg" disabled={wordsLoading || !enoughWords} onClick={start} loading={starting}>
             <Play className="size-5" /> 게임 시작
           </Button>
         </div>

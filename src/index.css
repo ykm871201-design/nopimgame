@@ -4,32 +4,32 @@
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR',
     'Malgun Gothic', sans-serif;
 
-  --color-ivory: #f6f0e4;
-  --color-paper: #fffcf6;
+  --color-ivory: #faf6ea;
+  --color-paper: #fffefa;
   --color-sand: #ede3d1;
   --color-sand-dark: #e0d3bc;
-  --color-line: #e2d6c1;
-  --color-ink: #2a2520;
-  --color-ink-soft: #4a4238;
-  --color-muted: #7b6f61;
+  --color-line: #dedcca;
+  --color-ink: #23384a;
+  --color-ink-soft: #405267;
+  --color-muted: #58697b;
 
   --color-sky-50: #eef4fb;
   --color-sky-100: #dce8f7;
   --color-sky-200: #bcd3ee;
-  --color-sky-500: #3a72b8;
+  --color-sky-500: #3068b8;
   --color-sky-600: #2f5f9c;
   --color-sky-700: #244b7d;
 
   --color-tang-50: #fff4e8;
   --color-tang-100: #fde5cc;
   --color-tang-200: #f8c9a0;
-  --color-tang-500: #e07a2f;
+  --color-tang-500: #e27028;
   --color-tang-600: #c4661f;
   --color-tang-700: #9c4f15;
 
   --color-leaf-50: #ecf6ef;
   --color-leaf-500: #3e8e63;
-  --color-leaf-600: #317352;
+  --color-leaf-600: #196954;
   --color-brick-50: #fbefec;
   --color-brick-500: #c65a4a;
   --color-brick-600: #a8473a;
@@ -66,7 +66,7 @@ button:disabled {
 /* 은은한 종이 질감 (그라데이션 대신 아주 옅은 점 패턴) */
 .paper-bg {
   background-color: var(--color-ivory);
-  background-image: radial-gradient(rgba(120, 90, 50, 0.06) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(106, 98, 60, 0.085) 1px, transparent 1px);
   background-size: 18px 18px;
 }
 
@@ -146,4 +146,88 @@ button:disabled {
   .flip-inner {
     transition-duration: 0.01s;
   }
+}
+
+/* 탐험대 안내판과 놀이 카드 */
+.expedition {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1rem;
+}
+.expedition h1 { font-size: clamp(2.3rem, 5.2vw, 3.8rem); line-height: 1.16 }
+.expedition img { width: 43%; max-width: 402px }
+.entry-panel, .teacher-entry { border-radius: 24px; box-shadow: 0 4px 0 #45311a10, 0 10px 24px #45311a07 }
+.entry-panel { background: white; border-color: #cbddeb }
+.teacher-entry { background: #ebf8ee; border-color: #badccf }
+.code-field { height: 56px; background: #f3f8ff; border: 2px solid #cbddeb; font-size: 1.65rem }
+.code-field::placeholder { font-size: 1.05rem; letter-spacing: .01em; color: #637891; font-weight: 600 }
+.enter-room:disabled { opacity: 1; background: #627f9e }
+button:focus-visible, a:focus-visible { outline: 3px solid #182d49; outline-offset: 3px }
+.card-back-blue, .card-back-orange {
+  box-shadow: inset 0 2px 0 #ffffff55, inset 0 -4px 0 #2c183629, 0 3px 5px #2b272617;
+}
+.card-back-blue { background-color: #3375cd }
+.card-back-orange { background-color: #ed802f }
+.card-word { word-break: break-all; text-wrap: balance; line-height: 1.15 }
+.deck-title { min-height: 24px }
+.deck-title span { flex-shrink: 0 }
+.players > div { min-height: 66px }
+.game-surface .deck { background-color: #ffffffb8 }
+.rps-stage > * { flex-shrink: 0 }
+.quiz-answer { overflow-wrap: anywhere; text-wrap: balance }
+@media (max-width: 767px) {
+  .expedition { flex-direction: column-reverse; text-align: center; gap: 10px; padding: 0 }
+  .expedition img { width: min(64%, 246px) }
+  .expedition > div > div { justify-content: center; margin-bottom: 8px }
+  .expedition h1 { font-size: clamp(1.9rem, 9vw, 2.8rem) }
+  .expedition p { font-size: 15px; margin-top: 6px }
+  .entry-panel, .teacher-entry { padding: 1.25rem; font-size: .94rem }
+  .enter-room { padding-inline: .875rem }
+  .code-field { padding-inline: 4px; font-size: 1.35rem; letter-spacing: .12em }
+  .code-field::placeholder { font-size: .93rem }
+  .turn-message { padding: 8px 10px; font-size: 15px }
+  .play-field { padding: 8px; gap: 8px }
+  .card-pair { gap: 8px }
+  .deck { padding: 6px }
+  .deck-title { gap: 5px; margin-bottom: 4px }
+  .deck-title h3 { font-size: 13px }
+  .deck-title span { width: 8px; height: 8px }
+  .face:not(.face-front) > span.absolute { inset: 4px; border-width: 1px }
+  .rps-stage { padding: 12px; gap: 16px }
+  .rps-stage button { width: min(26vw, 96px); height: min(26vw, 96px) }
+  .quiz-stage { padding: 10px }
+  .quiz-stage .quiz-answer { font-size: clamp(16px, 5.2vw, 21px) }
+}
+@media (orientation: portrait) and (max-width: 540px) {
+  .card-pair { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2,minmax(0,1fr)) }
+  .players > div { min-width: 122px; padding: 5px; gap: 5px; min-height: 54px }
+  .game-surface > header { padding: 6px 10px; column-gap: 8px }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .play-field, .card-pair { padding: 4px; gap: 6px }
+  .deck { padding: 4px }
+  .deck-title { margin: 0; min-height: 20px }
+  .game-surface > header { padding-block: 3px }
+  .players { width: 144px }
+  .players > div { padding: 4px; gap: 3px; min-height: 48px }
+  .turn-message { min-height: 36px; padding-block: 4px; font-size: 15px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ring, .nudge { animation: none }
+}
+@media (max-width: 540px) and (orientation: portrait) {
+  .game-surface > header > div:nth-child(2) > div { display: none }
+  .game-surface > header > div:first-child > span { max-width: 22vw; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+  .game-surface > header > div { gap: 4px }
+  .game-surface > header span, .game-surface > header > div { font-size: 13px }
+  .players { scroll-snap-type: x proximity }
+  .players > div { scroll-snap-align: start; min-width: 116px }
+}
+@media (max-height: 640px) and (orientation: portrait) {
+  .turn-message { min-height: 36px; font-size: 13px; padding: 4px }
+  .deck-title { min-height: 18px; margin-bottom: 2px }
+  .deck-title h3 { font-size: 12px }
+  .play-field { padding: 5px; gap: 5px }
+  .deck { padding: 4px }
 }

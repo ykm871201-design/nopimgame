@@ -90,7 +90,7 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
     }
     setPending({ side, slot });
     sfx.flip();
-    rpc('flip', { roomId, groupId, side, slot, reqId: newReqId() }).catch((e) => {
+    rpc('flip', { roomId, groupId, side, slot, instance: game.instance, expectedV: game.v, reqId: newReqId() }).catch((e) => {
       setPending(null);
       toast(e.message, 'error');
     });
@@ -121,6 +121,9 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
   // ── 정답 카드가 점수판으로 날아가는 애니메이션 ──
   const slotRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const playerRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  useEffect(() => {
+    if (turn?.uid) playerRefs.current[turn.uid]?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [turn?.uid]);
   const [flights, setFlights] = useState<Flight[]>([]);
   useEffect(() => {
     const r = game.reveal;
@@ -188,7 +191,7 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
   const order = game.order?.length ? game.order : Object.keys(game.players);
 
   return (
-    <div className="paper-bg flex h-full min-h-0 flex-col">
+    <div className="game-surface paper-bg flex h-full min-h-0 flex-col">
       {/* 상단 정보 */}
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-paper/90 px-4 py-2 backdrop-blur">
         <div className="flex items-center gap-2">
@@ -220,7 +223,7 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
       <div className="relative shrink-0 px-3 pt-2">
         <div
           className={cx(
-            'relative flex min-h-12 items-center justify-center overflow-hidden rounded-xl border px-4 py-2 text-center text-[17px] font-bold transition-colors',
+            'turn-message relative flex min-h-12 items-center justify-center overflow-hidden rounded-xl border px-4 py-2 text-center text-[17px] font-bold transition-colors',
             message.tone === 'blue' && 'border-sky-500 bg-sky-500 text-white',
             message.tone === 'green' && 'border-leaf-500/30 bg-leaf-50 text-leaf-600',
             message.tone === 'dark' && 'border-ink bg-ink text-paper',
@@ -229,15 +232,15 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
         >
           {game.paused && <Pause className="mr-2 size-5" />}
           <AnimatePresence mode="wait">
-            <motion.span key={message.text} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
+            <motion.span key={inPreview ? 'preview' : message.text} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
               {hint ?? message.text}
             </motion.span>
           </AnimatePresence>
           {showTimer && (
             <span
               className={cx(
-                'absolute right-3 flex items-center gap-1 text-sm font-bold tabular-nums',
-                timeLeft <= 5 ? 'text-brick-500' : message.tone === 'blue' ? 'text-white/90' : 'text-muted',
+                'ml-2 flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm font-bold tabular-nums',
+                timeLeft <= 5 ? 'bg-white text-brick-600' : ['blue', 'dark'].includes(message.tone) ? 'bg-white/15 text-white' : 'bg-sand text-ink',
               )}
             >
               <Timer className="size-4" />
@@ -254,8 +257,8 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
       </div>
 
       {/* 카드 영역 + 친구 점수 */}
-      <div className="flex min-h-0 flex-1 gap-3 p-3 portrait:flex-col">
-        <div className="relative grid min-h-0 min-w-0 flex-1 grid-cols-2 gap-3">
+      <div className="play-field flex min-h-0 flex-1 gap-3 p-3 portrait:flex-col">
+        <div className="card-pair relative grid min-h-0 min-w-0 flex-1 grid-cols-2 gap-3">
           <CardPanel
             side="L"
             label="본래의 낱말"
@@ -285,7 +288,7 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
           <AnimatePresence>{inIntro && <OrderIntro game={game} myUid={myUid} />}</AnimatePresence>
         </div>
 
-        <aside className="flex shrink-0 gap-2 overflow-x-auto no-scrollbar landscape:w-48 landscape:flex-col xl:landscape:w-56 portrait:flex-row">
+        <aside className="players flex shrink-0 gap-2 overflow-auto no-scrollbar landscape:w-48 landscape:flex-col xl:landscape:w-56 portrait:flex-row">
           {order.map((uid, i) => {
             const isTurn = turn?.uid === uid && game.phase === 'playing' && !inIntro;
             const removed = !!game.removed?.[uid];
@@ -295,7 +298,7 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
                 layout
                 key={uid}
                 className={cx(
-                  'relative flex min-w-36 items-center gap-2 rounded-xl border-2 bg-paper px-3 py-2 shadow-sm transition-colors',
+                  'relative flex shrink-0 min-w-36 items-center gap-2 rounded-xl border-2 bg-paper px-3 py-2 shadow-sm transition-colors',
                   isTurn ? 'border-sky-500 bg-sky-50 pulse-ring' : 'border-transparent',
                   removed && 'opacity-40',
                 )}
@@ -394,15 +397,15 @@ function CardPanel({
   return (
     <section
       className={cx(
-        'flex min-h-0 min-w-0 flex-col rounded-2xl border p-2.5 transition-colors sm:p-3',
+        'deck flex min-h-0 min-w-0 flex-col rounded-2xl border p-2.5 transition-colors sm:p-3',
         blue ? 'border-sky-200 bg-sky-50/60' : 'border-tang-200 bg-tang-50/60',
         active && (blue ? 'border-sky-500 ring-2 ring-sky-500/25' : 'border-tang-500 ring-2 ring-tang-500/25'),
         nudge && 'nudge',
       )}
     >
-      <div className="mb-2 flex items-center gap-2">
-        <span className={cx('size-3 rounded-sm', blue ? 'bg-sky-500' : 'bg-tang-500')} />
-        <h3 className={cx('text-sm font-bold sm:text-[15px]', blue ? 'text-sky-700' : 'text-tang-700')}>{label}</h3>
+      <div className="deck-title mb-2 flex items-center gap-2">
+        <span className={cx('size-3 rounded-sm shrink-0', blue ? 'bg-sky-500' : 'bg-tang-500')} />
+        <h3 className={cx('text-sm font-extrabold sm:text-base', blue ? 'text-sky-700' : 'text-tang-700')}>{label}</h3>
       </div>
       <div ref={ref} className="flex min-h-0 flex-1 items-center justify-center">
         <div className="grid" style={{ gridTemplateColumns: `repeat(${cols}, ${w}px)`, gap }}>
@@ -441,9 +444,9 @@ function OrderIntro({ game, myUid }: { game: GamePub; myUid: string | null }) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-ivory/85 backdrop-blur-sm"
+      className="absolute inset-0 z-10 flex items-center justify-center overflow-y-auto rounded-2xl bg-ivory/85 backdrop-blur-sm"
     >
-      <motion.div initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} className="w-full max-w-sm rounded-2xl border border-line bg-paper p-6 shadow-lift">
+      <motion.div initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} className="my-auto w-full max-w-sm rounded-2xl border border-line bg-paper p-6 shadow-lift">
         <p className="text-sm font-semibold text-muted">{last?.outcome === 'decided' ? '가위바위보 결과로 정한 순서' : '무작위로 정한 순서'}</p>
         <h3 className="mb-4 text-xl font-extrabold">이 순서대로 카드를 골라요</h3>
         <ol className="space-y-2">

@@ -41,8 +41,8 @@ export function RoomHeader({ room, online, joined }: { room: Room; online: numbe
           <p className="text-xs text-muted">{room.round > 0 ? `${room.round}번째 판` : '아직 시작 전'}</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button onClick={() => setQr(true)} className="flex items-center gap-3 rounded-xl border border-line bg-white px-3 py-1.5 hover:bg-sand/50" title="QR코드 크게 보기">
-            <QRCodeSVG value={url} size={40} />
+          <button onClick={() => setQr(true)} className="flex items-center gap-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-sky-700 hover:bg-sky-100" title="QR코드 크게 보기">
+            <QRCodeSVG value={url} size={48} marginSize={3} />
             <div className="text-left leading-tight">
               <div className="text-[11px] font-semibold text-muted">참여 코드</div>
               <div className="text-2xl font-extrabold tracking-[0.15em] tabular-nums">{room.code}</div>
@@ -66,7 +66,7 @@ export function RoomHeader({ room, online, joined }: { room: Room; online: numbe
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-ivory p-6"
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 overflow-auto bg-ivory p-4 sm:gap-5"
             onClick={() => setQr(false)}
           >
             <button className="absolute right-5 top-5 rounded-xl p-2 text-muted hover:bg-sand" aria-label="닫기">
@@ -74,11 +74,11 @@ export function RoomHeader({ room, online, joined }: { room: Room; online: numbe
             </button>
             <h2 className="text-3xl font-extrabold">{room.title}</h2>
             <div className="rounded-3xl border border-line bg-white p-6 shadow-lift">
-              <QRCodeSVG value={url} size={Math.min(window.innerHeight * 0.55, window.innerWidth * 0.7)} marginSize={1} />
+              <QRCodeSVG value={url} size={Math.min(window.innerHeight * 0.48, window.innerWidth * 0.7)} marginSize={4} />
             </div>
             <div className="text-center">
               <div className="text-lg font-semibold text-muted">참여 코드</div>
-              <div className="text-7xl font-extrabold tracking-[0.2em] tabular-nums">{room.code}</div>
+              <div className="text-[clamp(2rem,10vw,4.5rem)] font-extrabold tracking-[0.14em] tabular-nums">{room.code}</div>
               <div className="mt-2 text-lg text-ink-soft">{url}</div>
             </div>
             <p className="flex items-center gap-2 text-muted">

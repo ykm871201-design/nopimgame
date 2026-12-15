@@ -21,7 +21,7 @@ export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) 
     if (cur.has(id)) cur.delete(id);
     else cur.add(id);
     const all = words.every((w) => cur.has(w.id));
-    set({ wordIds: all ? null : [...cur] });
+    set({ wordIds: all ? null : cur.size ? [...cur] : ['__none__'] });
   };
 
   return (
@@ -95,7 +95,8 @@ export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) 
         </div>
         <p className={cx('mb-3 text-sm', selectedCount < need ? 'font-semibold text-tang-700' : 'text-muted')}>
           {selectedCount}쌍 선택 · {DIFFICULTIES.find((d) => d.id === s.difficulty)!.label} 난이도는 {need}쌍이 필요해요.
-          {selectedCount < need && ` 고른 ${selectedCount}쌍으로만 게임을 해요.`}
+          {selectedCount < 2 && ' 시작하려면 2쌍 이상 골라 주세요.'}
+          {selectedCount >= 2 && selectedCount < need && ` 고른 ${selectedCount}쌍으로만 게임을 해요.`}
           {selectedCount > need && ' 고른 낱말 중에서 난이도에 맞게 골라 써요.'}
         </p>
         <div className="mb-2 flex gap-2">

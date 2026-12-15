@@ -49,7 +49,7 @@ export function JoinPage() {
 
   return (
     <div className="paper-bg min-h-full">
-      <div className="mx-auto flex min-h-full max-w-md flex-col justify-center gap-6 px-5 py-8">
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-5 py-8">
         <div className="flex items-center justify-between">
           <Logo small />
           <Link to="/" className="flex items-center gap-1 text-sm font-semibold text-muted">
@@ -80,7 +80,7 @@ export function JoinPage() {
                   placeholder="000000"
                 />
               </label>
-              <div className="grid grid-cols-[110px_1fr] gap-3">
+              <div className="grid grid-cols-[min(32%,110px)_minmax(0,1fr)] gap-3">
                 <label className="flex flex-col gap-1.5">
                   <span className="text-sm font-bold text-ink-soft">번호</span>
                   <TextInput
@@ -102,7 +102,7 @@ export function JoinPage() {
               <Button type="submit" variant="blue" size="lg" loading={busy}>
                 참여하기
               </Button>
-              <p className="text-center text-xs text-muted">이름과 번호 말고 다른 정보는 저장하지 않아요.</p>
+              <p className="text-center text-xs text-muted">이름 대신 수업에서 쓰는 별명을 적어도 돼요.</p>
             </form>
           )}
         </Panel>

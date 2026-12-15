@@ -92,6 +92,8 @@ export interface Room {
   paused: boolean;
   pausedAt: number | null;
   round: number;
+  operation?: { id: string; until: number };
+  lastStart?: { id: string; round: number; players: number; groups: number; pairs: number; wanted: number };
   gameIds?: Record<string, boolean> | null;
 }
 
@@ -102,6 +104,7 @@ export interface Member {
   ready: boolean;
   joinedAt: number;
   status: 'active' | 'pending';
+  transferring?: boolean;
   dupOf?: string | null; // 같은 번호로 이미 접속한 학생의 uid
 }
 
@@ -185,6 +188,7 @@ export interface FinalResult {
 }
 
 export interface GamePub {
+  instance?: string;
   v: number;
   round: number;
   groupName: string;
@@ -214,6 +218,7 @@ export interface GamePub {
 }
 
 export interface GamePriv {
+  resetId?: string;
   L: string[]; // slot -> pairId
   R: string[];
   words: Record<string, { plain: string; honorific: string }>;

@@ -49,7 +49,7 @@ export function RpsStage({
     setMine(c);
     setSending(true);
     try {
-      await rpc('rps', { roomId, groupId, choice: c, reqId: newReqId() });
+      await rpc('rps', { roomId, groupId, choice: c, instance: game.instance, rpsRound: rps.round, reqId: newReqId() });
     } catch (e) {
       setMine(null);
       toast((e as Error).message, 'error');
@@ -68,8 +68,8 @@ export function RpsStage({
         : `${iGa(game.players[last.winners[0]]?.name ?? '')} 첫 번째 순서예요!`;
 
   return (
-    <div className="paper-bg flex h-full flex-col items-center justify-center gap-6 p-5">
-      <div className="text-center">
+    <div className="rps-stage paper-bg flex h-full flex-col items-center justify-center gap-6 overflow-y-auto p-5">
+      <div className="mt-auto text-center">
         <p className="text-sm font-semibold text-muted">{game.groupName} · 순서 정하기</p>
         <h2 className="mt-1 text-2xl font-extrabold sm:text-3xl">
           {showingResult ? resultText : rps.round > 1 ? `가위바위보 ${rps.round}번째` : '가위바위보로 순서를 정해요'}
@@ -126,7 +126,7 @@ export function RpsStage({
 
       {/* 선택 버튼 */}
       {!spectator && !showingResult && (
-        <div className="flex flex-col items-center gap-3">
+        <div className="mb-auto flex flex-col items-center gap-3">
           {game.paused ? (
             <p className="flex items-center gap-2 font-semibold text-ink-soft">
               <Pause className="size-5" /> 선생님이 잠시 멈췄어요.
@@ -137,7 +137,7 @@ export function RpsStage({
                 {CHOICES.map(({ id, label, Icon }) => (
                   <button
                     key={id}
-                    disabled={submitted || sending}
+                    aria-label={label} disabled={submitted || sending || eff < rps.openAt || eff >= rps.deadline}
                     onClick={() => choose(id)}
                     className={cx(
                       'flex size-24 flex-col items-center justify-center gap-1 rounded-2xl border-2 bg-paper font-bold shadow-card transition sm:size-28',
@@ -145,7 +145,7 @@ export function RpsStage({
                       submitted && mine !== id && 'opacity-40',
                     )}
                   >
-                    <Icon className="size-10" />
+                    <Icon className={cx('size-10', id === 'scissors' ? 'text-sky-600' : id === 'rock' ? 'text-tang-600' : 'text-leaf-600')} />
                     <span className="text-lg">{label}</span>
                   </button>
                 ))}

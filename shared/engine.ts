@@ -260,7 +260,10 @@ function resolveRps(node: GameNode, now: number, rng: Rng, auto: Record<string, 
   const { pub, priv } = node;
   const rps = pub.rps!;
   const choices: Record<string, RpsChoice> = {};
-  for (const p of rps.players) choices[p] = priv.rpsChoices![p];
+  for (const p of rps.players) {
+    const choice = priv.rpsChoices?.[p];
+    if (choice) choices[p] = choice; // 미제출 상태로 한 명만 남은 경우
+  }
   const { outcome, winners } = judgeRps(rps.players, choices);
   rps.last = { choices, winners, outcome, auto };
   priv.rpsChoices = {};
@@ -292,7 +295,8 @@ export function submitRps(raw: GameNode, uid: string, choice: RpsChoice, now: nu
   if (!CHOICES.includes(choice)) throw err('not_rps');
   const rps = pub.rps;
   if (!rps.players.includes(uid)) throw err('not_in_rps');
-  if (now < rps.openAt - 400) throw err('rps_wait');
+  if (now < rps.openAt) throw err('rps_wait');
+  if (now >= rps.deadline) throw err('time_over');
   if (rps.submitted[uid]) return node; // 이미 냄 (변경 없음)
   priv.rpsChoices![uid] = choice;
   rps.submitted[uid] = true;
@@ -370,7 +374,7 @@ export function tick(
   const { pub, priv } = node;
   if (pub.paused) throw err('paused');
   if (pub.phase === 'rps' && pub.rps) {
-    if (now < pub.rps.deadline - 250) throw err('not_yet');
+    if (now < pub.rps.deadline) throw err('not_yet');
     const auto: Record<string, boolean> = {};
     for (const p of pub.rps.players) {
       if (!priv.rpsChoices![p]) {
@@ -510,8 +514,12 @@ function finish(node: GameNode, at: number, endedBy: FinalResult['endedBy']) {
   pub.final = computeFinal(node, endedBy);
 }
 
-/** 재접속 승인 시 기존 uid를 새 uid로 바꾼다. (uid는 28자 무작위 문자열이라 문자열 치환이 안전함) */
+/** 재접속 시 UID와 정확히 일치하는 키와 값만 바꾼다. */
 export function replaceUidDeep<T>(value: T, from: string, to: string): T {
   if (!from || !to || from === to) return value;
-  return JSON.parse(JSON.stringify(value).split(from).join(to));
+  if (typeof value === 'string') return (value === from ? to : value) as T;
+  if (Array.isArray(value)) return value.map((item) => replaceUidDeep(item, from, to)) as T;
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) =>
+    [k === from ? to : k, replaceUidDeep(v, from, to)])) as T;
 }

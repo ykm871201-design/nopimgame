@@ -11,8 +11,8 @@ const VARIANTS: Record<Variant, string> = {
   ghost: 'bg-transparent text-ink-soft hover:bg-sand/70',
   danger: 'bg-brick-500 text-white hover:bg-brick-600',
   blue: 'bg-sky-500 text-white hover:bg-sky-600',
-  orange: 'bg-tang-500 text-white hover:bg-tang-600',
-  success: 'bg-leaf-500 text-white hover:bg-leaf-600',
+  orange: 'bg-tang-700 text-white hover:brightness-95',
+  success: 'bg-leaf-600 text-white hover:brightness-95',
 };
 const SIZES = {
   sm: 'h-9 px-3 text-sm rounded-lg gap-1.5',
@@ -326,7 +326,7 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...props}
       className={cx(
-        'h-12 w-full rounded-xl border border-line bg-white px-4 text-lg outline-none transition placeholder:text-muted/60 focus:border-sky-500 focus:ring-4 focus:ring-sky-100',
+        'h-12 w-full rounded-xl border border-line bg-white px-4 text-lg outline-none transition placeholder:text-muted/85 focus:border-sky-500 focus:ring-4 focus:ring-sky-100',
         props.className,
       )}
     />

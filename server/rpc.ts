@@ -1,7 +1,7 @@
 // 게임 서버 API (Vercel Serverless Function 하나로 모든 요청을 처리해 함수 개수와 콜드 스타트를 줄임)
 // 모든 게임 판정·점수·차례 변경은 여기에서 Firebase 트랜잭션으로만 일어난다.
 
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { auth, db } from './admin.js';
 import {
@@ -100,12 +100,11 @@ async function txGame(
   groupId: string,
   fn: (node: GameNode) => GameNode,
   opts: { uid?: string; reqId?: string | null } = {},
-): Promise<{ node: GameNode; before: GameNode; dup: boolean }> {
+): Promise<{ node: GameNode; dup: boolean }> {
   const ref = db().ref(`games/${roomId}/${groupId}`);
   let error: unknown = null;
   let missing = false;
   let dup = false;
-  let before: GameNode | null = null;
   const res = await ref.transaction(
     (cur: GameNode | null) => {
       error = null;
@@ -120,7 +119,6 @@ async function txGame(
         return cur;
       }
       try {
-        before = cur;
         const next = fn(cur);
         if (opts.reqId && opts.uid) next.priv.reqs = { ...(next.priv.reqs || {}), [opts.uid]: opts.reqId };
         return next;
@@ -135,7 +133,7 @@ async function txGame(
   if (missing) throw notFound('이 모둠의 게임이 아직 없어요.');
   if (error) throw error;
   const node = res.snapshot.val() as GameNode;
-  return { node, before: before ?? node, dup };
+  return { node, dup };
 }
 
 async function teacherWords(ownerUid: string): Promise<WordPair[]> {
@@ -183,9 +181,13 @@ async function saveResult(roomId: string, groupId: string, raw: GameNode) {
   await db().ref(`results/${roomId}/r${pub.round}/${groupId}`).set(result);
 }
 
-async function afterGameChange(roomId: string, groupId: string, before: GameNode, after: GameNode) {
-  if (after?.pub?.phase === 'finished' && before?.pub?.phase !== 'finished') {
-    await saveResult(roomId, groupId, after);
+async function afterGameChange(roomId: string, groupId: string, after: GameNode) {
+  if (after?.pub?.phase === 'finished') {
+    try {
+      await saveResult(roomId, groupId, after);
+    } catch {
+      throw new HttpError(503, 'save_failed', `${after.pub.groupName} 결과를 저장하지 못했어요. 선생님 화면에서 결과 발표를 다시 눌러 주세요.`);
+    }
   }
 }
 
@@ -196,16 +198,29 @@ async function gameIds(roomId: string): Promise<string[]> {
 
 async function forEachGame(roomId: string, fn: (node: GameNode) => GameNode) {
   const ids = await gameIds(roomId);
-  await Promise.all(
+  const changes = await Promise.allSettled(
     ids.map(async (gid) => {
       try {
-        const { node, before } = await txGame(roomId, gid, fn);
-        await afterGameChange(roomId, gid, before, node);
+        const { node } = await txGame(roomId, gid, fn);
+        await afterGameChange(roomId, gid, node);
       } catch (e) {
         if (!(e instanceof HttpError && e.status === 404)) throw e;
       }
     }),
   );
+  for (const change of changes) if (change.status === 'rejected') throw change.reason;
+}
+
+// 교체 전에 기존 판을 동결하고, 종료 후 저장되지 않은 결과를 복구한다.
+async function replaceGames(roomId: string, room: Room, updates: Record<string, unknown>) {
+  if (!room.gameIds) return db().ref().update(updates);
+  try {
+    await forEachGame(roomId, (n) => pause(n, Date.now()));
+    await db().ref().update(updates);
+  } catch (e) {
+    if (!room.paused) await forEachGame(roomId, (n) => resume(n, Date.now())).catch(() => {});
+    throw e;
+  }
 }
 
 function buildGame(
@@ -233,7 +248,60 @@ function buildGame(
     now,
     rng,
   });
+  node.pub.instance = randomUUID();
   return node;
+}
+
+// 한 방의 편성·기기 이관·판 교체만 직렬화한다. 일반 카드 선택은 모둠별로 진행한다.
+// 서버리스 요청 제한(15초) 이후에도 남은 잠금은 다음 요청이 회수한다.
+async function withRoomOperation<T>(roomId: string, run: () => Promise<T>): Promise<T> {
+  const lock = db().ref(`rooms/${roomId}/operation`);
+  const id = randomUUID();
+  const stop = Date.now() + 6500;
+  while (Date.now() < stop) {
+    const now = Date.now();
+    const attempt = await lock.transaction((cur) =>
+      cur && cur.until > now ? cur : { id, until: now + 20000 }, undefined, false);
+    if (attempt.snapshot.val()?.id === id) {
+      try {
+        const room = await getRoom(roomId);
+        if (!room.ownerUid) throw notFound('이미 종료된 방이에요.');
+        return await run();
+      } finally {
+        await lock.transaction((cur) => cur?.id === id ? null : cur, undefined, false);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, randomInt(50, 200)));
+  }
+  throw new HttpError(503, 'busy', '다른 작업이 진행 중이에요. 잠시 후 다시 시도해 주세요.');
+}
+
+function checkInstance(n: GameNode, p: Record<string, unknown>) {
+  if ((p.instance != null && p.instance !== n.pub.instance) ||
+      (p.expectedV != null && p.expectedV !== n.pub.v)) {
+    throw bad('게임이 바뀌었어요. 현재 화면에서 다시 선택해 주세요.', 'stale');
+  }
+}
+
+type Roster = Record<string, Member>;
+
+// 번호의 유일한 원본은 회원 목록이다. 번호 확인과 등록을 같은 트랜잭션으로 처리한다.
+async function editRoster(roomId: string, edit: (members: Roster) => void): Promise<Roster> {
+  let failure: unknown;
+  const ref = db().ref(`members/${roomId}`);
+  const res = await ref.transaction((cur: Roster | null) => {
+    failure = null;
+    const draft = { ...cur };
+    try {
+      edit(draft);
+      return draft;
+    } catch (err) {
+      failure = err;
+      return cur;
+    }
+  }, undefined, false);
+  if (failure) throw failure;
+  return res.snapshot.val() || {};
 }
 
 // ───────── 학생 동작 ─────────
@@ -254,67 +322,29 @@ async function join(ctx: Ctx, p: Record<string, unknown>) {
   if (!room) throw notFound('참여 코드를 다시 확인해 주세요.');
   if (room.ownerUid === ctx.uid) throw bad('선생님 계정으로는 학생으로 참여할 수 없어요.');
 
-  const memberRef = db().ref(`members/${roomId}/${ctx.uid}`);
-  const existing = (await memberRef.get()).val() as Member | null;
-  if (existing && existing.number === number && existing.status === 'active') {
-    await memberRef.update({ name });
-    return { roomId, status: 'active' as const };
-  }
-
-  const seatRef = db().ref(`seats/${roomId}/${number}`);
-  const claim = async () =>
-    (
-      await seatRef.transaction((cur: string | null) => (cur === null || cur === ctx.uid ? ctx.uid : cur), undefined, false)
-    ).snapshot.val() as string;
-
-  let holder = await claim();
-  if (holder !== ctx.uid) {
-    const other = await getVal<Member>(`members/${roomId}/${holder}`);
-    if (!other) {
-      // 주인 없는 좌석 → 정리 후 다시 시도
-      await seatRef.transaction((cur: string | null) => (cur === holder ? ctx.uid : cur), undefined, false);
-      holder = await claim();
+  if (room.expiresAt <= ctx.now) throw bad('참여 기간이 끝난 방이에요. 선생님께 새 코드를 받아 주세요.');
+  const roster = await editRoster(roomId, (members) => {
+    const me = members[ctx.uid];
+    if (me?.transferring) throw bad('기기를 교체하는 중이에요.');
+    if (me?.status === 'active') {
+      if (me.number !== number) throw bad('이미 참여 중이에요. 번호 변경은 선생님께 요청해 주세요.');
+      members[ctx.uid] = { ...me, name };
+      return;
     }
-  }
-
-  if (holder === ctx.uid) {
-    if (existing && existing.number !== number) {
-      await db()
-        .ref(`seats/${roomId}/${existing.number}`)
-        .transaction((cur: string | null) => (cur === ctx.uid ? null : cur), undefined, false);
-    } else if (!existing) {
-      const count = Object.keys((await getVal<Record<string, unknown>>(`members/${roomId}`)) || {}).length;
-      if (count >= LIMITS.maxMembers) {
-        await seatRef.transaction((cur: string | null) => (cur === ctx.uid ? null : cur), undefined, false);
-        throw bad('방 인원이 가득 찼어요.');
-      }
-    }
-    const m: Member = {
-      number,
-      name,
-      groupId: existing?.groupId ?? null,
-      ready: false,
-      joinedAt: existing?.joinedAt ?? ctx.now,
-      status: 'active',
-      dupOf: null,
+    if (!me && Object.keys(members).length >= LIMITS.maxMembers) throw bad('방 인원이 가득 찼어요.');
+    const holder = Object.keys(members).find((u) => members[u].status === 'active' && members[u].number === number);
+    members[ctx.uid] = {
+      number, name, groupId: null, ready: false, joinedAt: ctx.now,
+      status: holder ? 'pending' : 'active', dupOf: holder ?? null,
     };
-    await memberRef.set(m);
-    return { roomId, status: 'active' as const };
+  });
+  if (!(await getVal(`rooms/${roomId}/ownerUid`))) {
+    await db().ref(`members/${roomId}/${ctx.uid}`).remove();
+    throw notFound('수업이 종료됐어요.');
   }
-
-  // 같은 번호로 이미 다른 기기가 접속해 있음 → 선생님 확인 대기
-  const pres = await getVal<Presence>(`presence/${roomId}/${holder}`);
-  const m: Member = {
-    number,
-    name,
-    groupId: null,
-    ready: false,
-    joinedAt: ctx.now,
-    status: 'pending',
-    dupOf: holder,
-  };
-  await memberRef.set(m);
-  return { roomId, status: 'pending' as const, existingOnline: !!pres?.online };
+  const me = roster[ctx.uid];
+  const pres = me.dupOf ? await getVal<Presence>(`presence/${roomId}/${me.dupOf}`) : null;
+  return { roomId, status: me.status, existingOnline: !!pres?.online };
 }
 
 async function chooseGroup(ctx: Ctx, p: Record<string, unknown>) {
@@ -361,11 +391,14 @@ async function rps(ctx: Ctx, p: Record<string, unknown>) {
   const roomId = key(p.roomId);
   const groupId = key(p.groupId);
   const choice = String(p.choice) as RpsChoice;
-  const { node, before, dup } = await txGame(roomId, groupId, (n) => submitRps(n, ctx.uid, choice, ctx.now, rng), {
+  const { node, dup } = await txGame(roomId, groupId, (n) => {
+    checkInstance(n, p);
+    if (p.rpsRound != null && n.pub.rps?.round !== p.rpsRound) throw bad('지난 가위바위보 요청이에요.');
+    return submitRps(n, ctx.uid, choice, ctx.now, rng);
+  }, {
     uid: ctx.uid,
     reqId: str(p.reqId, 40),
   });
-  await afterGameChange(roomId, groupId, before, node);
   return { v: node.pub.v, dup };
 }
 
@@ -374,11 +407,19 @@ async function flipCard(ctx: Ctx, p: Record<string, unknown>) {
   const groupId = key(p.groupId);
   const side = p.side === 'R' ? 'R' : ('L' as Side);
   const slot = Math.round(Number(p.slot));
-  const { node, before, dup } = await txGame(roomId, groupId, (n) => flip(n, ctx.uid, side, slot, ctx.now), {
+  const { node, dup } = await txGame(roomId, groupId, (n) => {
+    checkInstance(n, p);
+    return flip(n, ctx.uid, side, slot, ctx.now);
+  }, {
     uid: ctx.uid,
     reqId: str(p.reqId, 40),
   });
-  await afterGameChange(roomId, groupId, before, node);
+  if (node.pub.phase === 'finished') {
+    await withRoomOperation(roomId, async () => {
+      const live = await getVal<GameNode>(`games/${roomId}/${groupId}`);
+      if (live && live.pub.instance === node.pub.instance) await afterGameChange(roomId, groupId, live);
+    });
+  }
   return { v: node.pub.v, dup };
 }
 
@@ -395,24 +436,26 @@ async function tickGame(ctx: Ctx, p: Record<string, unknown>) {
   } catch {
     /* 학생 */
   }
+  let offlineSince = 0;
   if (offlineUid) {
     const pres = await getVal<Presence>(`presence/${roomId}/${offlineUid}`);
+    offlineSince = pres?.lastSeen ?? 0;
     if (pres?.online || ctx.now - (pres?.lastSeen ?? 0) < TIMING.offlineSkipMs) {
       return { stale: true };
     }
   }
   let stale = false;
   try {
-    const { node, before } = await txGame(roomId, groupId, (n) => {
+    const { node } = await txGame(roomId, groupId, (n) => {
       stale = false;
       if (!isOwner && !n.pub.players?.[ctx.uid]) throw new GameError('not_player', '이 모둠의 참가자가 아니에요.');
-      if (n.pub.v !== v) {
+      if (n.pub.v !== v || (p.instance && p.instance !== n.pub.instance) ||
+          (offlineUid && !offlineSince && ctx.now - n.pub.startedAt < TIMING.offlineSkipMs)) {
         stale = true;
         return n;
       }
       return tick(n, ctx.now, rng, { offlineUid });
     });
-    await afterGameChange(roomId, groupId, before, node);
     return { stale, v: node.pub.v };
   } catch (e) {
     if (e instanceof GameError && (e.code === 'not_yet' || e.code === 'paused' || e.code === 'not_playing')) {
@@ -475,6 +518,12 @@ async function startGames(ctx: Ctx, p: Record<string, unknown>) {
     getVal<Record<string, Member>>(`members/${roomId}`),
     getVal<Record<string, Group>>(`groups/${roomId}`),
   ]);
+  const id = str(p.reqId, 64) || randomUUID();
+  if (room.lastStart?.id === id) return room.lastStart;
+  if (p.expectedRound != null && p.expectedRound !== room.round) throw bad('이미 다음 판이 시작됐어요.');
+  if (p.action === 'startGames' && room.status !== 'lobby') throw bad('이미 게임이 시작됐어요.');
+  if (p.action === 'rematch' && room.status === 'lobby') throw bad('대기방에서 게임을 시작해 주세요.');
+  if (Object.values(members || {}).some((m) => m.transferring)) throw bad('기기 교체를 먼저 마쳐 주세요.');
   if (!groups || !members) throw bad('모둠을 먼저 편성해 주세요.');
   const settings = normalizeSettings(room.settings);
   const words = await teacherWords(room.ownerUid);
@@ -498,6 +547,9 @@ async function startGames(ctx: Ctx, p: Record<string, unknown>) {
   updates[`roomWords/${roomId}`] = Object.fromEntries(
     pairs.map((w) => [w.id, { plain: w.plain, honorific: w.honorific, example: w.example || '' }]),
   );
+  const summary = { id, round, groups: Object.keys(ids).length, players, pairs: pairs.length, wanted };
+  updates[`roundWords/${roomId}/r${round}`] = updates[`roomWords/${roomId}`];
+  updates[`rooms/${roomId}/lastStart`] = summary;
   Object.assign(updates, {
     [`rooms/${roomId}/status`]: 'playing',
     [`rooms/${roomId}/round`]: round,
@@ -508,8 +560,8 @@ async function startGames(ctx: Ctx, p: Record<string, unknown>) {
     [`rooms/${roomId}/expiresAt`]: ctx.now + ROOM_TTL_MS,
     [`teacherPrefs/${ctx.uid}/settings`]: { ...settings, wordIds: null },
   });
-  await db().ref().update(updates);
-  return { round, groups: Object.keys(ids).length, players, pairs: pairs.length, wanted };
+  await replaceGames(roomId, room, updates);
+  return summary;
 }
 
 async function setPaused(ctx: Ctx, p: Record<string, unknown>, paused: boolean) {
@@ -534,12 +586,17 @@ async function resetGroup(ctx: Ctx, p: Record<string, unknown>) {
   ]);
   if (!group) throw notFound('없는 모둠이에요.');
   if (room.status === 'lobby') throw bad('게임이 시작된 뒤에 초기화할 수 있어요.');
+  const current = await getVal<GameNode>(`games/${roomId}/${groupId}`);
+  const resetId = str(p.reqId, 64);
+  if (current && resetId && current.priv.resetId === resetId) return { ok: true };
+  if (current) checkInstance(current, p);
   let pairs: WordPair[];
   if (rw) pairs = Object.entries(rw).map(([id, w]) => ({ id, ...w, difficulty: 1 }));
   else pairs = pickPairs(await teacherWords(room.ownerUid), normalizeSettings(room.settings), rng).pairs;
   let node = buildGame(roomId, room, room.round || 1, groupId, group, members || {}, pairs, ctx.now);
   if (!node) throw bad('이 모둠에 배정된 학생이 없어요.');
   if (room.paused) node = pause(node, ctx.now);
+  if (resetId) node.priv.resetId = resetId;
   node.pub.event = { id: node.pub.v, type: 'reset', at: ctx.now };
   await db()
     .ref()
@@ -557,10 +614,11 @@ async function teacherGameOp(ctx: Ctx, p: Record<string, unknown>, op: 'skip' | 
   const groupId = key(p.groupId);
   await requireOwner(ctx, roomId);
   const target = op === 'remove' ? key(p.uid) : null;
-  const { node, before } = await txGame(roomId, groupId, (n) =>
-    op === 'skip' ? skipTurn(n, ctx.now) : removePlayer(n, target!, ctx.now, rng),
-  );
-  await afterGameChange(roomId, groupId, before, node);
+  const { node } = await txGame(roomId, groupId, (n) => {
+    checkInstance(n, p);
+    return op === 'skip' ? skipTurn(n, ctx.now) : removePlayer(n, target!, ctx.now, rng);
+  }, { uid: ctx.uid, reqId: str(p.reqId, 64) });
+  await afterGameChange(roomId, groupId, node);
   return { v: node.pub.v };
 }
 
@@ -577,6 +635,7 @@ async function endAll(ctx: Ctx, p: Record<string, unknown>, showResults: boolean
 async function backToLobby(ctx: Ctx, p: Record<string, unknown>) {
   const roomId = key(p.roomId);
   await requireOwner(ctx, roomId);
+  const room = await getRoom(roomId);
   const members = (await getVal<Record<string, Member>>(`members/${roomId}`)) || {};
   const updates: Record<string, unknown> = {
     [`games/${roomId}`]: null,
@@ -587,7 +646,7 @@ async function backToLobby(ctx: Ctx, p: Record<string, unknown>) {
     [`rooms/${roomId}/gameIds`]: null,
   };
   for (const uid of Object.keys(members)) updates[`members/${roomId}/${uid}/ready`] = false;
-  await db().ref().update(updates);
+  await replaceGames(roomId, room, updates);
   return { ok: true };
 }
 
@@ -596,40 +655,47 @@ async function resolveDuplicate(ctx: Ctx, p: Record<string, unknown>) {
   const uid = key(p.uid);
   const decision = p.decision === 'approve' ? 'approve' : 'reject';
   await requireOwner(ctx, roomId);
-  const pm = await getVal<Member>(`members/${roomId}/${uid}`);
-  if (!pm || pm.status !== 'pending') throw notFound('대기 중인 접속 요청이 없어요.');
-  if (decision === 'reject') {
-    await db().ref(`members/${roomId}/${uid}`).remove();
-    return { ok: true };
-  }
-  const oldUid = pm.dupOf || null;
-  const om = oldUid ? await getVal<Member>(`members/${roomId}/${oldUid}`) : null;
-  const merged: Member = om
-    ? { ...om, name: pm.name, status: 'active', dupOf: null, ready: false }
-    : { ...pm, status: 'active', dupOf: null };
-  const updates: Record<string, unknown> = {
-    [`members/${roomId}/${uid}`]: merged,
-    [`seats/${roomId}/${merged.number}`]: uid,
-  };
-  if (oldUid) {
-    updates[`members/${roomId}/${oldUid}`] = null;
-    updates[`presence/${roomId}/${oldUid}`] = null;
-  }
-  await db().ref().update(updates);
-  if (oldUid) {
-    // 진행 중인 게임과 결과에서 기존 기기의 uid를 새 기기로 바꿔 점수·차례를 이어 간다.
-    for (const gid of await gameIds(roomId)) {
-      try {
-        await txGame(roomId, gid, (n) => (n.pub.players?.[oldUid] ? replaceUidDeep(n, oldUid, uid) : n));
-      } catch {
-        /* 게임 없음 */
-      }
+  const reserved = await editRoster(roomId, (members) => {
+    const pm = members[uid];
+    if (pm?.status === 'active' && decision === 'approve') return;
+    if (pm?.status !== 'pending') throw notFound('이미 처리된 접속 요청이에요.');
+    if (decision === 'reject') {
+      if (pm.transferring) throw bad('기기 교체를 마치려면 다시 승인해 주세요.');
+      delete members[uid];
+      return;
     }
-    const results = await getVal<unknown>(`results/${roomId}`);
-    if (results && JSON.stringify(results).includes(oldUid)) {
-      await db().ref(`results/${roomId}`).set(replaceUidDeep(results, oldUid, uid));
+    const old = pm.dupOf && members[pm.dupOf];
+    if (!old || old.status !== 'active' || old.number !== pm.number) throw bad('기존 자리가 변경됐어요. 다시 참여해 주세요.');
+    if (Object.entries(members).some(([u, m]) => u !== uid && m.dupOf === pm.dupOf && m.transferring)) {
+      throw bad('진행 중인 기기 교체를 먼저 마쳐 주세요.');
     }
+    members[uid] = { ...pm, transferring: true };
+  });
+  const pm = reserved[uid];
+  if (!pm?.transferring || !pm.dupOf) return { ok: true };
+  const oldUid = pm.dupOf;
+  // 먼저 게임을 이관한다. 실패하면 대기 요청이 남아 같은 승인으로 이어서 처리할 수 있다.
+  for (const gid of await gameIds(roomId)) {
+    await txGame(roomId, gid, (n) => {
+      if (!n.pub.players?.[oldUid]) return n;
+      const moved = replaceUidDeep(n, oldUid, uid);
+      moved.pub.players[uid].name = pm.name;
+      moved.pub.v++;
+      return moved;
+    });
   }
+  await db().ref(`results/${roomId}`).transaction((cur) =>
+    cur ? replaceUidDeep(cur, oldUid, uid) : cur, undefined, false);
+  await db().ref(`presence/${roomId}/${oldUid}`).remove();
+  await editRoster(roomId, (members) => {
+    const old = members[oldUid];
+    if (!old || old.number !== pm.number || !members[uid]?.transferring) throw bad('기기 교체 상태를 확인해 주세요.');
+    members[uid] = { ...old, name: pm.name, ready: false, dupOf: null };
+    delete members[oldUid];
+    for (const [u, pending] of Object.entries(members)) {
+      if (pending.dupOf === oldUid) delete members[u];
+    }
+  });
   return { ok: true };
 }
 
@@ -637,37 +703,21 @@ async function kick(ctx: Ctx, p: Record<string, unknown>) {
   const roomId = key(p.roomId);
   const uid = key(p.uid);
   await requireOwner(ctx, roomId);
-  const m = await getVal<Member>(`members/${roomId}/${uid}`);
-  if (!m) return { ok: true };
-  const updates: Record<string, unknown> = {
-    [`members/${roomId}/${uid}`]: null,
-    [`presence/${roomId}/${uid}`]: null,
-  };
-  const seat = await getVal<string>(`seats/${roomId}/${m.number}`);
-  if (seat === uid) updates[`seats/${roomId}/${m.number}`] = null;
-  await db().ref().update(updates);
-  // 같은 번호로 대기 중인 요청이 있으면 자동 승인할 수 있도록 dupOf 해제
-  const members = (await getVal<Record<string, Member>>(`members/${roomId}`)) || {};
-  for (const [puid, pm] of Object.entries(members)) {
-    if (pm.status === 'pending' && pm.dupOf === uid) await db().ref(`members/${roomId}/${puid}/dupOf`).set(null);
-  }
-  for (const gid of await gameIds(roomId)) {
-    try {
-      const { node, before } = await txGame(roomId, gid, (n) =>
-        n.pub.players?.[uid] && n.pub.phase !== 'finished' && !n.pub.removed?.[uid] ? removePlayer(n, uid, ctx.now, rng) : n,
-      );
-      await afterGameChange(roomId, gid, before, node);
-    } catch {
-      /* 무시 */
-    }
-  }
+  await editRoster(roomId, (members) => {
+    if (Object.values(members).some((m) => m.dupOf === uid && m.transferring)) throw bad('기기 교체 승인을 마쳐 주세요.');
+    delete members[uid];
+    for (const [u, m] of Object.entries(members)) if (m.dupOf === uid) delete members[u];
+  });
+  await db().ref(`presence/${roomId}/${uid}`).remove();
+  await forEachGame(roomId, (n) =>
+    n.pub.players?.[uid] && n.pub.phase !== 'finished' && !n.pub.removed?.[uid] ? removePlayer(n, uid, ctx.now, rng) : n);
   return { ok: true };
 }
 
 export async function deleteRoomData(roomId: string) {
   const room = await getVal<Room>(`rooms/${roomId}`);
   const updates: Record<string, unknown> = {};
-  for (const root of ['rooms', 'members', 'groups', 'games', 'presence', 'seats', 'roomWords', 'results']) {
+  for (const root of ['rooms', 'members', 'groups', 'games', 'presence', 'seats', 'roomWords', 'roundWords', 'results']) {
     updates[`${root}/${roomId}`] = null;
   }
   if (room?.code) {
@@ -750,7 +800,25 @@ export async function handleRpc(
     const fn = ACTIONS[action];
     if (!fn) throw bad('알 수 없는 요청이에요.');
     const ctx: Ctx = { uid: token.uid, token, isTeacher: teacherAllowed(token), now: Date.now() };
-    const result = await fn(ctx, payload);
+    const exclusive = ['chooseGroup', 'resolveDuplicate', 'kick', 'startGames', 'rematch', 'resetGroup', 'skipTurn',
+      'removePlayer', 'pause', 'resume', 'endAll', 'showResults', 'backToLobby', 'deleteRoom'].includes(action);
+    let result: unknown;
+    if (exclusive) {
+      const roomId = key(payload.roomId);
+      if (action === 'chooseGroup') {
+        if (!(await getVal(`members/${roomId}/${ctx.uid}`))) throw forbidden();
+      } else if (action !== 'deleteRoom') await requireOwner(ctx, roomId);
+      if (action === 'deleteRoom' && !(await getVal(`rooms/${roomId}/ownerUid`))) {
+        result = await deleteRoom(ctx, payload);
+      } else {
+        if (action === 'deleteRoom') await requireOwner(ctx, roomId);
+        result = await withRoomOperation(roomId, async () => {
+          if (payload.expectedRound != null && !['rematch', 'startGames'].includes(action) &&
+              (await getRoom(roomId)).round !== payload.expectedRound) throw bad('이미 판이 바뀌었어요.');
+          return fn({ ...ctx, now: Date.now() }, payload);
+        });
+      }
+    } else result = await fn(ctx, payload);
     return { status: 200, body: { ok: true, ...(result as object) } };
   } catch (e) {
     if (e instanceof HttpError) return { status: e.status, body: { ok: false, code: e.code, message: e.message } };
@@ -762,8 +830,26 @@ export async function handleRpc(
 
 /** 오래된 방 정리 (Vercel Cron에서 하루 한 번 호출) */
 export async function cleanupExpiredRooms(now = Date.now()) {
-  const snap = await db().ref('rooms').orderByChild('expiresAt').endAt(now).limitToFirst(100).get();
-  const ids = Object.keys(snap.val() || {});
-  for (const id of ids) await deleteRoomData(id);
-  return { deleted: ids.length };
+  const expired = () => db().ref('rooms').orderByChild('expiresAt').endAt(now);
+  const stop = Date.now() + 45000;
+  let deleted = 0;
+  while (Date.now() < stop) {
+    const ids = Object.keys((await expired().limitToFirst(100).get()).val() || {});
+    if (!ids.length) break;
+    for (let i = 0; i < ids.length && Date.now() < stop; i += 8) {
+      await Promise.all(ids.slice(i, i + 8).map(async (id) => {
+        try {
+          await withRoomOperation(id, async () => {
+            if ((await getRoom(id)).expiresAt > now) return;
+            await deleteRoomData(id);
+            deleted++;
+          });
+        } catch (e) {
+          if (!(e instanceof HttpError && e.status === 404)) throw e;
+        }
+      }));
+    }
+    if (ids.length < 100) break;
+  }
+  return { deleted, remaining: (await expired().get()).numChildren() };
 }

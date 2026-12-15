@@ -66,7 +66,7 @@ export function ReviewQuiz({
   };
 
   return (
-    <div className="paper-bg flex h-full flex-col">
+    <div className="paper-bg flex h-full flex-col overflow-y-auto">
       <header className="flex items-center gap-3 border-b border-line bg-paper px-4 py-2.5">
         <Button variant="ghost" size="sm" onClick={onClose}>
           <ArrowLeft className="size-4" /> 결과로
@@ -78,7 +78,7 @@ export function ReviewQuiz({
           </span>
         )}
       </header>
-      <div className="flex flex-1 items-center justify-center overflow-y-auto p-4">
+      <div className="quiz-stage flex flex-1 items-center justify-center p-4">
         <AnimatePresence mode="wait">
           {done ? (
             <motion.div key="done" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
@@ -99,10 +99,10 @@ export function ReviewQuiz({
               </Panel>
             </motion.div>
           ) : (
-            <motion.div key={q.id + i} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="w-full max-w-2xl">
+            <motion.div data-testid="question" key={q.id + i} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="w-full max-w-2xl">
               <Panel className="p-6 sm:p-8">
                 <p className="text-center text-sm font-semibold text-muted">이 낱말을 높여 말하면?</p>
-                <div className="mx-auto my-5 flex h-28 w-48 items-center justify-center rounded-2xl border-2 border-sky-500 bg-sky-50 text-4xl font-extrabold text-sky-700 shadow-card">
+                <div className="mx-auto my-5 flex min-h-24 w-fit min-w-36 max-w-full px-5 py-2 break-all items-center justify-center rounded-2xl border-2 border-sky-500 bg-sky-50 text-4xl font-extrabold text-sky-700 shadow-card">
                   {q.plain}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -115,9 +115,9 @@ export function ReviewQuiz({
                         onClick={() => choose(o)}
                         disabled={!!chosen}
                         className={cx(
-                          'flex h-16 items-center justify-center gap-2 rounded-2xl border-2 text-2xl font-extrabold shadow-sm transition',
+                          'quiz-answer flex min-h-16 break-all items-center justify-center gap-2 rounded-2xl border-2 text-2xl font-extrabold shadow-sm transition',
                           right ? 'border-leaf-500 bg-leaf-50 text-leaf-600' : wrong ? 'border-brick-500/60 bg-brick-50 text-brick-600' : 'border-tang-200 bg-tang-50 text-tang-700 hover:border-tang-500',
-                          chosen && !right && !wrong && 'opacity-50',
+                          chosen && !right && !wrong && 'opacity-75',
                         )}
                       >
                         {right && <Check className="size-6" />}

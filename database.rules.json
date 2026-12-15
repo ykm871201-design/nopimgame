@@ -16,7 +16,7 @@
           ".validate": "newData.val() === 'random' || newData.val() === 'manual' || newData.val() === 'self'"
         },
         "groupsLocked": {
-          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
+          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid && data.parent().child('status').val() === 'lobby' && (!data.parent().child('operation').exists() || data.parent().child('operation').child('until').val() <= now)",
           ".validate": "newData.isBoolean()"
         },
         "settings": {
@@ -46,7 +46,7 @@
         ".read": "auth != null && (data.child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)",
         "$uid": {
           "groupId": {
-            ".write": "auth != null && data.parent().exists() && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid",
+            ".write": "auth != null && data.parent().exists() && root.child('rooms').child($roomId).child('status').val() === 'lobby' && (!root.child('rooms').child($roomId).child('operation').exists() || root.child('rooms').child($roomId).child('operation').child('until').val() <= now) && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid",
             ".validate": "newData.isString() && newData.val().length <= 40"
           },
           "ready": {
@@ -60,7 +60,7 @@
     "groups": {
       "$roomId": {
         ".read": "auth != null && (root.child('members').child($roomId).child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)",
-        ".write": "auth != null && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid",
+        ".write": "auth != null && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid && root.child('rooms').child($roomId).child('status').val() === 'lobby' && (!root.child('rooms').child($roomId).child('operation').exists() || root.child('rooms').child($roomId).child('operation').child('until').val() <= now)",
         "$groupId": {
           ".validate": "newData.hasChildren(['name', 'order'])",
           "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20" },
@@ -96,6 +96,12 @@
     "roomWords": {
       "$roomId": {
         ".read": "auth != null && (root.child('members').child($roomId).child(auth.uid).exists() || root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid)"
+      }
+    },
+
+    "roundWords": {
+      "$roomId": {
+        ".read": "auth != null && root.child('rooms').child($roomId).child('ownerUid').val() === auth.uid"
       }
     },
 

@@ -213,7 +213,7 @@ export default function TeacherHomePage() {
             ))}
           </div>
         )}
-        <p className="text-xs text-muted">방은 마지막으로 게임을 시작한 때부터 24시간이 지나면 자동으로 삭제돼요.</p>
+        <p className="text-xs text-muted">방은 생성 또는 마지막 게임 시작 24시간 후 만료돼요. 만료된 방은 매일 한 번 정리해요.</p>
       </div>
     </div>
   );

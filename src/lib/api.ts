@@ -17,6 +17,7 @@ export const newReqId = () =>
 export async function rpc<T = Record<string, unknown>>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const user = auth.currentUser;
   if (!user) throw new ApiError('unauthenticated', '로그인이 필요해요.');
+  const request = JSON.stringify({ action, reqId: newReqId(), ...payload });
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -24,7 +25,7 @@ export async function rpc<T = Record<string, unknown>>(action: string, payload: 
       const res = await fetch('/api/rpc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action, ...payload }),
+        body: request,
       });
       const body = await res.json().catch(() => ({ ok: false, message: '서버 응답을 읽지 못했어요.' }));
       if (!res.ok || !body.ok) {
