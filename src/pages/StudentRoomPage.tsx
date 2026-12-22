@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Check, Clock, Users, WifiOff } from 'lucide-react';
 import type { Group, Member, Presence, Room, RoomWord } from '../../shared/types';
 import { normalizeSettings } from '../../shared/types';
+import { GAMES, gameTypeOf } from '../../shared/games';
 import { db } from '../lib/firebase';
 import { rpc } from '../lib/api';
 import { useAuthUser, useConnected, useGame, useLive } from '../lib/hooks';
@@ -120,6 +121,7 @@ function StudentLobby({
   const groups = useLive<Record<string, Group>>(`groups/${roomId}`);
   const [busy, setBusy] = useState<string | null>(null);
   const settings = normalizeSettings(room.settings);
+  const gameType = gameTypeOf(room.gameType);
   const all = members.data || {};
   const online = Object.entries(presence || {}).filter(([u, p]) => p.online && all[u]?.status === 'active').length;
   const groupList = Object.entries(groups.data || {}).sort((a, b) => a[1].order - b[1].order);
@@ -145,7 +147,7 @@ function StudentLobby({
     <div className="paper-bg h-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Logo small />
+          <Logo small gameType={gameType} />
           <div className="flex items-center gap-2 text-sm font-semibold text-ink-soft">
             <Users className="size-4" /> 접속한 친구 {online}명
           </div>
@@ -153,7 +155,9 @@ function StudentLobby({
 
         <Panel className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
           <div className="flex-1">
-            <p className="text-sm font-semibold text-muted">{room.title}</p>
+            <p className="text-sm font-semibold text-muted">
+              {room.title} · {GAMES[gameType].label} 놀이
+            </p>
             <h1 className="text-2xl font-extrabold">
               {me.number}번 {me.name}
             </h1>
@@ -252,12 +256,7 @@ function StudentLobby({
             <img src="/explorer.svg" className="w-40 sm:w-56" alt="" />
             <div className="text-center sm:text-left">
               <h2 className="mb-3 text-lg font-extrabold">이렇게 짝을 찾아요</h2>
-              <div className="flex items-center justify-center gap-3 sm:justify-start">
-                <b className="rounded-xl border-2 border-sky-500 bg-sky-50 px-6 py-3 text-2xl text-sky-700">밥</b>
-                <span aria-hidden className="text-xl text-muted">→</span>
-                <b className="rounded-xl border-2 border-tang-500 bg-tang-50 px-6 py-3 text-2xl text-tang-700">진지</b>
-              </div>
-              <p className="mt-3 font-medium text-ink-soft">할머니께서 진지를 잡수세요.</p>
+              {gameType === 'base' ? <BaseExample /> : <HonorificExample />}
             </div>
           </div>
         )}
@@ -272,6 +271,36 @@ function StudentLobby({
         </motion.p>
       </div>
     </div>
+  );
+}
+
+function HonorificExample() {
+  return (
+    <>
+      <div className="flex items-center justify-center gap-3 sm:justify-start">
+        <b className="rounded-xl border-2 border-sky-500 bg-sky-50 px-6 py-3 text-2xl text-sky-700">밥</b>
+        <span aria-hidden className="text-xl text-muted">→</span>
+        <b className="rounded-xl border-2 border-tang-500 bg-tang-50 px-6 py-3 text-2xl text-tang-700">진지</b>
+      </div>
+      <p className="mt-3 font-medium text-ink-soft">할머니께서 진지를 잡수세요.</p>
+    </>
+  );
+}
+
+function BaseExample() {
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
+        {['막고', '막으니'].map((w) => (
+          <b key={w} className="rounded-xl border-2 border-plum-500 bg-plum-50 px-5 py-3 text-2xl text-plum-700">
+            {w}
+          </b>
+        ))}
+        <span aria-hidden className="text-xl text-muted">→</span>
+        <b className="rounded-xl bg-plum-500 px-5 py-3 text-2xl text-white">막다</b>
+      </div>
+      <p className="mt-3 font-medium text-ink-soft">기본형이 같은 두 장을 찾고, 기본형을 맞히면 카드를 가져가요.</p>
+    </>
   );
 }
 

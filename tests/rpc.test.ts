@@ -158,7 +158,7 @@ describe('교실 RPC 복구', () => {
     data.wordSets = { teacher: { main: { words: { a: { plain: '집', honorific: '댁' }, b: { plain: '밥', honorific: '진지' } } } } };
     await call('rematch');
     expect(read('roundWords/r/r2')).toEqual(saved);
-    expect(Object.keys(read('roundWords/r/r3'))).toEqual(['a', 'b']);
+    expect(Object.keys(read('roundWords/r/r3')).sort()).toEqual(['a', 'b']);
   });
   it('만료된 방의 참여를 막고 정리 중 연장된 방은 보존한다', async () => {
     data.rooms.r.expiresAt = 1;
@@ -167,6 +167,49 @@ describe('교실 RPC 복구', () => {
     for (let i = 0; i < 101; i++) data.rooms['room' + i] = { ownerUid: 'teacher', expiresAt: 1 };
     expect(await cleanupExpiredRooms(10)).toEqual({ deleted: 101, remaining: 0 });
     expect(Object.keys(data.rooms)).toEqual(['r']);
+  });
+
+  it('놀이를 기본형으로 바꾸면 다음 판부터 적용하고, 결과까지 저장한다', async () => {
+    data.rooms.r.settings.wordIds = ['w01', 'w02'];
+    expect((await call('setGame', { gameType: 'base' }, 'a')).status).toBe(403);
+    expect((await call('setGame', { gameType: 'base' })).status).toBe(200);
+    expect(data.rooms.r.gameType).toBe('base');
+    expect(data.rooms.r.settings.wordIds).toBeUndefined();
+
+    // 진행 중이던 높임말 판을 초기화하면 여전히 높임말 놀이다.
+    await call('resetGroup', { reqId: 'x', instance: 'one' });
+    expect(game().pub.gameType).toBe('honorific');
+
+    data.wordSets = { teacher: { base: { words: {
+      a: { base: '막다', forms: ['막고', '막으니'] }, b: { base: '높다', forms: ['높고', '높아서'] } } } } };
+    expect((await call('rematch')).status).toBe(200);
+    expect(game().pub).toMatchObject({ gameType: 'base', pairCount: 2 });
+    expect(read('roomWords/r/a')).toMatchObject({ base: '막다' });
+    expect(data.rooms.r.lastStart.gameType).toBe('base');
+
+    // 높임말로 되돌려도 진행 중인 기본형 판은 기본형으로 초기화된다.
+    await call('setGame', { gameType: 'honorific' });
+    await call('resetGroup', { reqId: 'y', instance: game().pub.instance });
+    expect(game().pub.gameType).toBe('base');
+
+    for (let i = 0; i < 2; i++) {
+      nudgeClock();
+      const { priv, pub } = game();
+      const uid = pub.turn!.uid;
+      const free = priv.L.map((_, slot) => slot).filter((slot) => !pub.claimed?.[`L${slot}`]);
+      const mate = free.find((slot) => slot !== free[0] && priv.L[slot] === priv.L[free[0]]);
+      await call('flip', { side: 'L', slot: free[0] }, uid);
+      await call('flip', { side: 'L', slot: mate }, uid);
+      const choice = priv.words[priv.L[free[0]]].base;
+      expect((await call('answer', {}, uid)).status).toBe(400);
+      const send = () => call('answer', { choice, reqId: 'ans' + i }, uid);
+      expect((await send()).status).toBe(200);
+      expect((await send()).body).toMatchObject({ dup: true });
+    }
+    const saved = data.results.r.r2.g1;
+    expect(saved).toMatchObject({ gameType: 'base', endedBy: 'complete' });
+    const found = Object.values<any>(saved.players).flatMap((p) => p.found);
+    expect(found.sort()).toEqual(['a', 'b']);
   });
 });
 

@@ -119,7 +119,11 @@
           "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
           "words": {
             "$wordId": {
-              ".validate": "newData.hasChildren(['plain', 'honorific'])",
+              ".validate": "$setId === 'base' ? newData.hasChildren(['base', 'forms']) : newData.hasChildren(['plain', 'honorific'])",
+              "base": { ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 12" },
+              "forms": {
+                "$i": { ".validate": "$i.matches(/^[0-5]$/) && newData.isString() && newData.val().length >= 1 && newData.val().length <= 12" }
+              },
               "plain": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 12" },
               "honorific": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 12" },
               "example": { ".validate": "newData.isString() && newData.val().length <= 80" },

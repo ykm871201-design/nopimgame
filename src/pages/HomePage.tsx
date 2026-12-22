@@ -3,8 +3,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, GraduationCap, RotateCcw, Compass, Sun, Flag, Layers, ScanLine, Trophy } from 'lucide-react';
 import { Button, Panel, TextInput } from '../components/ui';
 import { loadLastRoom } from '../lib/session';
+import { GAMES } from '../../shared/games';
+import type { GameType } from '../../shared/types';
 
-export function Logo({ small }: { small?: boolean }) {
+/** 앱 이름표. 방 안에서는 그 방의 놀이 이름을 보여 준다. */
+export function Logo({ small, gameType = 'honorific' }: { small?: boolean; gameType?: GameType }) {
   return (
     <div className="flex items-center gap-3">
       <div className={small ? 'relative h-8 w-9 shrink-0' : 'relative h-12 w-14'}>
@@ -12,8 +15,8 @@ export function Logo({ small }: { small?: boolean }) {
         <span className="absolute right-0 top-0.5 h-[88%] w-[56%] rotate-8 rounded-md bg-tang-500 shadow-card grid place-items-center text-white"><Sun size={small ? 13 : 19} /></span>
       </div>
       <div className="leading-tight">
-        <div className={small ? 'text-base font-extrabold' : 'text-2xl font-extrabold tracking-tight'}>높임말 기억 탐험대</div>
-        {!small && <div className="text-sm font-medium text-muted">국어 3-2 나 · 4단원 서로 존중하며 대화해요</div>}
+        <div className={small ? 'text-base font-extrabold' : 'text-2xl font-extrabold tracking-tight'}>{GAMES[gameType].title}</div>
+        {!small && <div className="text-sm font-medium text-muted">국어 3-2 나 · 높임말, 낱말의 기본형 기억 놀이</div>}
       </div>
     </div>
   );
@@ -29,10 +32,10 @@ export function HomePage() {
         <header className="expedition">
           <div>
             <div className="mb-4 flex items-center gap-2 text-sm font-extrabold text-leaf-600">
-              <Compass size={20} /> 국어 3-2 나 · 4단원
+              <Compass size={20} /> 국어 3-2 나 · 4단원, 5단원
             </div>
             <h1 className="font-black tracking-[-.055em]"><span className="text-sky-600">높임말</span> 기억 탐험대</h1>
-            <p className="mt-3 font-semibold text-ink-soft sm:text-xl">카드를 뒤집어 알맞은 높임말 짝을 찾아봐요!</p>
+            <p className="mt-3 font-semibold text-ink-soft sm:text-xl">카드를 뒤집어 높임말 짝, 기본형이 같은 짝을 찾아봐요!</p>
           </div>
           <img src="/explorer.svg" alt="" width="480" height="260" />
         </header>
@@ -85,7 +88,7 @@ export function HomePage() {
         </div>
         <ol className="mt-3 grid gap-3 px-1 text-[15px] font-semibold text-ink-soft md:grid-cols-3 md:gap-5">
           {[
-            { Icon: Layers, text: '파란 카드와 주황 카드를 한 장씩 뒤집어요.', color: 'text-sky-600 bg-sky-100' },
+            { Icon: Layers, text: '차례가 되면 카드를 두 장 뒤집어요.', color: 'text-sky-600 bg-sky-100' },
             { Icon: ScanLine, text: '짝이 맞으면 가져가요. 친구가 펼친 카드 위치도 기억해요.', color: 'text-tang-700 bg-tang-100' },
             { Icon: Trophy, text: '가장 많은 짝을 모은 친구가 이겨요.', color: 'text-leaf-600 bg-[#d7efe2]' },
           ].map(({ Icon, text, color }) => (

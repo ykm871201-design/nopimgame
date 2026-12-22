@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, Copy, Maximize2, QrCode, Users, X } from 'lucide-react';
+import { GAMES, gameTypeOf } from '../../../shared/games';
 import type { Room } from '../../../shared/types';
 import { Badge, Button, useToast } from '../ui';
 
@@ -18,6 +19,7 @@ export function RoomHeader({ room, online, joined }: { room: Room; online: numbe
   const toast = useToast();
   const [qr, setQr] = useState(false);
   const url = joinUrl(room.code);
+  const gameType = gameTypeOf(room.gameType);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -35,6 +37,7 @@ export function RoomHeader({ room, online, joined }: { room: Room; online: numbe
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="truncate text-lg font-extrabold">{room.title}</h1>
+            <Badge tone={gameType === 'base' ? 'plum' : 'orange'} className="shrink-0">{GAMES[gameType].label}</Badge>
             <Badge tone={STATUS[room.status].tone}>{STATUS[room.status].label}</Badge>
             {room.paused && <Badge tone="dark">일시 정지</Badge>}
           </div>

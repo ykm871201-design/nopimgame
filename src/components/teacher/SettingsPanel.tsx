@@ -1,16 +1,33 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ref, update } from 'firebase/database';
 import { BookText } from 'lucide-react';
-import { DIFFICULTIES, normalizeSettings, type Difficulty, type Room, type RoomSettings } from '../../../shared/types';
+import { DIFFICULTIES, normalizeSettings, type Difficulty, type GameType, type Room, type RoomSettings } from '../../../shared/types';
+import { gameTypeOf } from '../../../shared/games';
 import { DIFFICULTY_LABEL } from '../../../shared/words';
+import { rpc } from '../../lib/api';
 import { db } from '../../lib/firebase';
-import { useTeacherWords } from '../../lib/useTeacherWords';
+import { useWordChoices } from '../../lib/useTeacherWords';
+import { GamePicker } from './GamePicker';
 import { Badge, Button, cx, Field, Panel, Segmented, Stepper, Toggle, useToast } from '../ui';
 
 export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) {
   const toast = useToast();
   const s = normalizeSettings(room.settings);
-  const { words } = useTeacherWords(room.ownerUid);
+  const gameType = gameTypeOf(room.gameType);
+  const isBase = gameType === 'base';
+  const { words } = useWordChoices(room.ownerUid, gameType);
+  const [switching, setSwitching] = useState(false);
+  const setGame = async (next: GameType) => {
+    setSwitching(true);
+    try {
+      await rpc('setGame', { roomId, gameType: next });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setSwitching(false);
+    }
+  };
   const set = (patch: Partial<RoomSettings>) =>
     update(ref(db, `rooms/${roomId}/settings`), patch).catch((e) => toast(e.message, 'error'));
   const need = DIFFICULTIES.find((d) => d.id === s.difficulty)!.pairs;
@@ -31,6 +48,10 @@ export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) 
         <p className="mb-3 text-sm text-muted">{room.status === 'lobby' ? '바꾼 설정은 바로 저장돼요.' : '바꾼 설정은 다음 게임부터 적용돼요.'}</p>
         <div className="divide-y divide-line">
           <div className="py-3">
+            <div className="mb-2 text-[15px] font-semibold">놀이</div>
+            <GamePicker value={gameType} onChange={setGame} disabled={switching} />
+          </div>
+          <div className="py-3">
             <div className="mb-2 text-[15px] font-semibold">난이도</div>
             <div className="grid grid-cols-4 gap-2">
               {DIFFICULTIES.map((d) => (
@@ -49,6 +70,11 @@ export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) 
                 </button>
               ))}
             </div>
+            {isBase && (
+              <p className="mt-2 text-xs text-muted">
+                쉬움·보통은 ‘바뀌지 않는 부분 + -다’가 그대로 통하는 낱말만, 어려움·도전은 ‘걷다 → 걸어서’처럼 모양이 바뀌는 낱말도 나와요.
+              </p>
+            )}
           </div>
           <Field label="순서 정하기" hint="가위바위보 승자가 첫 번째, 나머지는 무작위">
             <Segmented
@@ -87,7 +113,7 @@ export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) 
       <Panel className="flex flex-col p-5">
         <div className="mb-1 flex items-center justify-between gap-2">
           <h2 className="text-lg font-bold">이번 게임에 쓸 낱말</h2>
-          <Link to="/teacher/words">
+          <Link to={`/teacher/words${isBase ? '?game=base' : ''}`}>
             <Button size="sm">
               <BookText className="size-4" /> 낱말 관리
             </Button>
@@ -107,7 +133,7 @@ export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) 
             모두 해제
           </Button>
         </div>
-        <div className="grid flex-1 grid-cols-1 gap-1.5 overflow-auto sm:grid-cols-2">
+        <div className={cx('grid grid-cols-1 content-start gap-1.5 overflow-auto sm:grid-cols-2', isBase ? 'max-h-[44rem]' : 'flex-1')}>
           {words.map((w) => {
             const on = !selected || selected.has(w.id);
             return (
@@ -119,13 +145,22 @@ export function SettingsPanel({ roomId, room }: { roomId: string; room: Room }) 
                   on ? 'border-sky-200 bg-white' : 'border-line bg-sand/40 opacity-60',
                 )}
               >
-                <span className={cx('flex size-5 items-center justify-center rounded border-2 text-xs', on ? 'border-sky-500 bg-sky-500 text-white' : 'border-line')}>
+                <span className={cx('flex size-5 shrink-0 items-center justify-center rounded border-2 text-xs', on ? 'border-sky-500 bg-sky-500 text-white' : 'border-line')}>
                   {on ? '✓' : ''}
                 </span>
-                <span className="font-bold text-sky-700">{w.plain}</span>
-                <span className="text-muted">→</span>
-                <span className="font-bold text-tang-700">{w.honorific}</span>
-                <Badge className="ml-auto">{DIFFICULTY_LABEL[w.difficulty]}</Badge>
+                {isBase ? (
+                  <span className="min-w-0">
+                    <span className="block font-bold text-plum-700">{w.to}</span>
+                    <span className="block text-xs text-muted">{w.from}</span>
+                  </span>
+                ) : (
+                  <>
+                    <span className="font-bold text-sky-700">{w.from}</span>
+                    <span className="text-muted">→</span>
+                    <span className="font-bold text-tang-700">{w.to}</span>
+                  </>
+                )}
+                <Badge className="ml-auto shrink-0">{DIFFICULTY_LABEL[w.difficulty]}</Badge>
               </button>
             );
           })}

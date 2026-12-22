@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { BookOpenCheck, Crown, Trophy } from 'lucide-react';
+import { foundPairs } from '../../../shared/engine';
+import { GAMES, pairText } from '../../../shared/games';
 import type { GamePub, RoomWord } from '../../../shared/types';
 import { sfx } from '../../lib/sound';
 import { Badge, Button, cx, Panel } from '../ui';
@@ -28,13 +30,8 @@ export function ResultView({
     if (iWon && showRanking) sfx.win();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const foundBy = useMemo(() => {
-    const m: Record<string, string[]> = {};
-    for (const [k, c] of Object.entries(game.claimed || {})) if (k.startsWith('L')) (m[c.by] ||= []).push(c.pairId);
-    return m;
-  }, [game.claimed]);
-
-  const pairText = (id: string) => (words?.[id] ? `${words[id].plain} → ${words[id].honorific}` : '');
+  const foundBy = useMemo(() => foundPairs(game), [game]);
+  const isBase = game.gameType === 'base';
   const mine = myUid ? final.stats[myUid] : null;
   const myFound = myUid ? foundBy[myUid] ?? [] : [];
   const confused = mine
@@ -78,13 +75,22 @@ export function ResultView({
                 <Stat label="정답 횟수" value={`${mine.correct}번`} />
                 <Stat label={showRanking ? '순위' : '시도'} value={showRanking ? `${myRank}등` : `${mine.tries}번`} />
               </div>
-              <h3 className="mb-2 text-sm font-bold text-ink-soft">내가 찾은 높임 표현</h3>
+              <h3 className="mb-2 text-sm font-bold text-ink-soft">{GAMES[game.gameType].foundLabel}</h3>
               <div className="mb-4 flex flex-wrap gap-2">
                 {myFound.length ? (
                   myFound.map((id) => (
                     <span key={id} className="flex overflow-hidden rounded-lg border border-line text-[15px] font-bold shadow-sm">
-                      <span className="bg-sky-50 px-2.5 py-1 text-sky-700">{words?.[id]?.plain}</span>
-                      <span className="bg-tang-50 px-2.5 py-1 text-tang-700">{words?.[id]?.honorific}</span>
+                      {isBase ? (
+                        <>
+                          <span className="bg-paper px-2.5 py-1 text-ink-soft">{words?.[id]?.plain} · {words?.[id]?.honorific}</span>
+                          <span className="bg-plum-50 px-2.5 py-1 text-plum-700">{words?.[id]?.base}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="bg-sky-50 px-2.5 py-1 text-sky-700">{words?.[id]?.plain}</span>
+                          <span className="bg-tang-50 px-2.5 py-1 text-tang-700">{words?.[id]?.honorific}</span>
+                        </>
+                      )}
                     </span>
                   ))
                 ) : (
@@ -96,7 +102,7 @@ export function ResultView({
                 <ul className="space-y-1.5">
                   {confused.slice(0, 5).map((id) => (
                     <li key={id} className="rounded-lg bg-sand/50 px-3 py-2 text-sm">
-                      <b>{pairText(id)}</b>
+                      <b>{words?.[id] && pairText(words[id])}</b>
                       {words?.[id]?.example && <span className="ml-2 text-muted">{words[id].example}</span>}
                     </li>
                   ))}
@@ -129,7 +135,7 @@ export function ResultView({
                         {game.removed?.[r.uid] && <Badge tone="red">제외</Badge>}
                       </div>
                       <div className="mt-0.5 truncate text-xs text-muted">
-                        {(foundBy[r.uid] ?? []).map((id) => words?.[id]?.honorific).filter(Boolean).join(' · ') || '찾은 카드 없음'}
+                        {(foundBy[r.uid] ?? []).map((id) => words?.[id]?.base ?? words?.[id]?.honorific).filter(Boolean).join(' · ') || '찾은 카드 없음'}
                       </div>
                     </div>
                     <span className="text-xl font-extrabold tabular-nums text-leaf-600">{game.scores[r.uid] ?? 0}</span>
@@ -144,8 +150,8 @@ export function ResultView({
           <Panel className="sticky bottom-2 flex flex-col items-center gap-3 p-3 text-center sm:static sm:flex-row sm:p-5 sm:text-left">
             <BookOpenCheck className="hidden size-9 shrink-0 text-sky-500 sm:block" />
             <div className="hidden flex-1 sm:block">
-              <p className="font-bold">{waitingOthers ? '다른 모둠이 끝날 때까지 높임말 복습을 해 볼까요?' : '높임말 복습 퀴즈로 한 번 더 익혀 봐요.'}</p>
-              <p className="text-sm text-muted">본래의 낱말을 보고 알맞은 높임의 뜻이 있는 낱말을 골라요.</p>
+              <p className="font-bold">{waitingOthers ? `다른 모둠이 끝날 때까지 ${GAMES[game.gameType].label} 복습을 해 볼까요?` : `${GAMES[game.gameType].label} 복습 퀴즈로 한 번 더 익혀 봐요.`}</p>
+              <p className="text-sm text-muted">{isBase ? '모양이 바뀐 낱말을 보고 알맞은 기본형을 골라요.' : '본래의 낱말을 보고 알맞은 높임의 뜻이 있는 낱말을 골라요.'}</p>
             </div>
             <Button variant="blue" size="lg" className="w-full sm:w-auto" onClick={onReview}>
               복습 퀴즈 하기

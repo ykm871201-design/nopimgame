@@ -3,7 +3,8 @@ import { ref, update } from 'firebase/database';
 import { AlertTriangle, Check, Lock, LockOpen, Play, Plus, Shuffle, Trash2, UserX, X } from 'lucide-react';
 import { assignRandom, planGroups } from '../../../shared/grouping';
 import { normalizeSettings, type Group, type GroupingMode, type Member, type Presence, type Room } from '../../../shared/types';
-import { useTeacherWords } from '../../lib/useTeacherWords';
+import { gameTypeOf } from '../../../shared/games';
+import { useWordChoices } from '../../lib/useTeacherWords';
 import { db } from '../../lib/firebase';
 import { rpc } from '../../lib/api';
 import { Badge, Button, cx, Dot, Panel, Segmented, Stepper, Toggle, useConfirm, useToast } from '../ui';
@@ -28,7 +29,7 @@ export function LobbyPanel({
   const toast = useToast();
   const confirm = useConfirm();
   const settings = normalizeSettings(room.settings);
-  const { words, loading: wordsLoading } = useTeacherWords(room.ownerUid);
+  const { words, loading: wordsLoading } = useWordChoices(room.ownerUid, gameTypeOf(room.gameType));
   const enoughWords = words.filter((word) => !settings.wordIds?.length || settings.wordIds.includes(word.id)).length >= 2;
   const [selected, setSelected] = useState<string | null>(null);
   const [onlineOnly, setOnlineOnly] = useState(true);

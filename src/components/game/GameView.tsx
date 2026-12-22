@@ -49,7 +49,7 @@ function GameSession({
   }
   if (game.phase === 'finished' && game.final && eff >= (game.endedAt ?? 0)) {
     if (review && !spectator) {
-      return <ReviewQuiz {...review} onClose={() => setReview(null)} />;
+      return <ReviewQuiz gameType={game.gameType} {...review} onClose={() => setReview(null)} />;
     }
     return (
       <ResultView
