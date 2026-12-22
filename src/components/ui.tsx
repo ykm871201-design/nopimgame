@@ -55,7 +55,7 @@ export function Badge({
   children,
   className,
 }: {
-  tone?: 'neutral' | 'blue' | 'orange' | 'green' | 'red' | 'dark';
+  tone?: 'neutral' | 'blue' | 'orange' | 'plum' | 'green' | 'red' | 'dark';
   children: ReactNode;
   className?: string;
 }) {
@@ -63,6 +63,7 @@ export function Badge({
     neutral: 'bg-sand text-ink-soft',
     blue: 'bg-sky-100 text-sky-700',
     orange: 'bg-tang-100 text-tang-700',
+    plum: 'bg-plum-100 text-plum-700',
     green: 'bg-leaf-50 text-leaf-600',
     red: 'bg-brick-50 text-brick-600',
     dark: 'bg-ink text-paper',

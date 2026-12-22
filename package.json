@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-classroom.mjs",
+    "test:e2e:base": "node scripts/e2e-base.mjs",
     "load:sim": "node scripts/simulate-class.mjs"
   },
   "dependencies": {

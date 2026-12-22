@@ -27,6 +27,13 @@
   --color-tang-600: #c4661f;
   --color-tang-700: #9c4f15;
 
+  /* 낱말의 기본형 놀이 (국어사전 보라색) */
+  --color-plum-50: #f5f0fb;
+  --color-plum-100: #e8ddf5;
+  --color-plum-200: #cfbbe8;
+  --color-plum-500: #7b52b9;
+  --color-plum-700: #56358a;
+
   --color-leaf-50: #ecf6ef;
   --color-leaf-500: #3e8e63;
   --color-leaf-600: #196954;
@@ -106,6 +113,12 @@ button:disabled {
     repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 11px);
 }
 
+.card-back-plum {
+  background-color: var(--color-plum-500);
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 11px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 0 2px, transparent 2px 11px);
+}
+
 @keyframes soft-pulse {
   0%,
   100% {
@@ -164,7 +177,7 @@ button:disabled {
 .code-field::placeholder { font-size: 1.05rem; letter-spacing: .01em; color: #637891; font-weight: 600 }
 .enter-room:disabled { opacity: 1; background: #627f9e }
 button:focus-visible, a:focus-visible { outline: 3px solid #182d49; outline-offset: 3px }
-.card-back-blue, .card-back-orange {
+.card-back-blue, .card-back-orange, .card-back-plum {
   box-shadow: inset 0 2px 0 #ffffff55, inset 0 -4px 0 #2c183629, 0 3px 5px #2b272617;
 }
 .card-back-blue { background-color: #3375cd }
@@ -200,7 +213,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #182d49; outline-offs
   .quiz-stage .quiz-answer { font-size: clamp(16px, 5.2vw, 21px) }
 }
 @media (orientation: portrait) and (max-width: 540px) {
-  .card-pair { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2,minmax(0,1fr)) }
+  .card-pair:not(.single) { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2,minmax(0,1fr)) }
   .players > div { min-width: 122px; padding: 5px; gap: 5px; min-height: 54px }
   .game-surface > header { padding: 6px 10px; column-gap: 8px }
 }
@@ -212,6 +225,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid #182d49; outline-offs
   .players { width: 144px }
   .players > div { padding: 4px; gap: 3px; min-height: 48px }
   .turn-message { min-height: 36px; padding-block: 4px; font-size: 15px }
+  .base-ask { padding: 8px 12px }
+  .base-ask h3 { margin-top: 4px; font-size: 15px }
+  .base-ask p { display: none }
+  .base-ask b { padding-block: 2px; font-size: 17px }
+  .base-ask > div:last-child { margin-top: 6px }
+  .base-ask button { min-height: 44px; font-size: 18px }
 }
 @media (prefers-reduced-motion: reduce) {
   .pulse-ring, .nudge { animation: none }

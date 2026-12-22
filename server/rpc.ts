@@ -6,9 +6,11 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { auth, db } from './admin.js';
 import {
   GameError,
+  answerBase,
   createGame,
   flip,
   forceEnd,
+  foundPairs,
   hydrate,
   pause,
   removePlayer,
@@ -24,16 +26,21 @@ import {
   TIMING,
   normalizeSettings,
   type GameNode,
+  type GameType,
   type Group,
   type GroupResult,
   type Member,
   type Presence,
   type Room,
+  type RoomSettings,
+  type RoomWord,
   type RpsChoice,
   type Side,
 } from '../shared/types.js';
 import { DEFAULT_WORDS, type WordPair } from '../shared/words.js';
-import { pickPairs } from '../shared/pick.js';
+import { DEFAULT_BASE_WORDS, parseBaseWords } from '../shared/baseWords.js';
+import { GAMES, gameTypeOf } from '../shared/games.js';
+import { pickBasePairs, pickPairs } from '../shared/pick.js';
 
 const rng = () => randomInt(0, 2 ** 32) / 2 ** 32;
 const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
@@ -148,15 +155,19 @@ async function teacherWords(ownerUid: string): Promise<WordPair[]> {
   }));
 }
 
+/** 놀이 종류에 맞는 선생님 낱말에서 이번 판에 쓸 짝을 고른다. */
+async function drawPairs(ownerUid: string, gameType: GameType, settings: RoomSettings) {
+  if (gameType === 'honorific') return pickPairs(await teacherWords(ownerUid), settings, rng);
+  const custom = parseBaseWords(await getVal(`wordSets/${ownerUid}/base/words`));
+  return pickBasePairs(custom ?? DEFAULT_BASE_WORDS, settings, rng);
+}
+
 /** 끝난 게임의 결과를 results/{roomId}/{round}/{groupId} 에 저장 (교사 결과 화면·CSV용) */
 async function saveResult(roomId: string, groupId: string, raw: GameNode) {
   const node = hydrate(raw);
   const { pub } = node;
   if (pub.phase !== 'finished' || !pub.final) return;
-  const found: Record<string, string[]> = {};
-  for (const [k, c] of Object.entries(pub.claimed || {})) {
-    if (k.startsWith('L')) (found[c.by] ||= []).push(c.pairId);
-  }
+  const found = foundPairs(pub);
   const players: GroupResult['players'] = {};
   for (const r of pub.final.ranking) {
     const st = pub.final.stats[r.uid];
@@ -172,6 +183,7 @@ async function saveResult(roomId: string, groupId: string, raw: GameNode) {
     };
   }
   const result: GroupResult = {
+    gameType: pub.gameType,
     round: pub.round,
     groupName: pub.groupName,
     endedAt: pub.endedAt ?? Date.now(),
@@ -231,6 +243,7 @@ function buildGame(
   group: Group,
   members: Record<string, Member>,
   pairs: WordPair[],
+  gameType: GameType,
   now: number,
 ): GameNode | null {
   const players = Object.entries(members)
@@ -240,6 +253,7 @@ function buildGame(
   if (!players.length) return null;
   void roomId;
   const node = createGame({
+    gameType,
     round,
     groupName: group.name,
     players,
@@ -414,13 +428,34 @@ async function flipCard(ctx: Ctx, p: Record<string, unknown>) {
     uid: ctx.uid,
     reqId: str(p.reqId, 40),
   });
-  if (node.pub.phase === 'finished') {
-    await withRoomOperation(roomId, async () => {
-      const live = await getVal<GameNode>(`games/${roomId}/${groupId}`);
-      if (live && live.pub.instance === node.pub.instance) await afterGameChange(roomId, groupId, live);
-    });
-  }
+  await saveIfFinished(roomId, groupId, node);
   return { v: node.pub.v, dup };
+}
+
+/** 기본형 놀이: 찾은 짝의 기본형 고르기 */
+async function answer(ctx: Ctx, p: Record<string, unknown>) {
+  const roomId = key(p.roomId);
+  const groupId = key(p.groupId);
+  const choice = str(p.choice, 20);
+  if (!choice) throw bad('기본형을 골라 주세요.');
+  const { node, dup } = await txGame(roomId, groupId, (n) => {
+    checkInstance(n, p);
+    return answerBase(n, ctx.uid, choice, ctx.now);
+  }, {
+    uid: ctx.uid,
+    reqId: str(p.reqId, 40),
+  });
+  await saveIfFinished(roomId, groupId, node);
+  return { v: node.pub.v, dup };
+}
+
+/** 학생의 마지막 동작으로 끝난 판의 결과를 저장한다. */
+async function saveIfFinished(roomId: string, groupId: string, node: GameNode) {
+  if (node.pub.phase !== 'finished') return;
+  await withRoomOperation(roomId, async () => {
+    const live = await getVal<GameNode>(`games/${roomId}/${groupId}`);
+    if (live && live.pub.instance === node.pub.instance) await afterGameChange(roomId, groupId, live);
+  });
 }
 
 /** 제한 시간 초과·접속 끊김 처리. 여러 기기가 동시에 불러도 버전(v)이 맞는 첫 요청만 반영된다. */
@@ -473,7 +508,8 @@ function requireTeacher(ctx: Ctx) {
 
 async function createRoom(ctx: Ctx, p: Record<string, unknown>) {
   requireTeacher(ctx);
-  const title = (str(p.title, 40) || '높임말 기억 탐험대').trim();
+  const gameType = gameTypeOf(p.gameType);
+  const title = (str(p.title, 40) || GAMES[gameType].title).trim();
   const roomId = db().ref('rooms').push().key!;
   let code = '';
   for (let i = 0; i < 25 && !code; i++) {
@@ -496,6 +532,7 @@ async function createRoom(ctx: Ctx, p: Record<string, unknown>) {
     groupingMode: 'random',
     groupsLocked: false,
     settings: normalizeSettings(prefs ?? DEFAULT_SETTINGS),
+    gameType,
     paused: false,
     pausedAt: null,
     round: 0,
@@ -508,6 +545,15 @@ async function createRoom(ctx: Ctx, p: Record<string, unknown>) {
     });
   ownerCache.set(roomId, ctx.uid);
   return { roomId, code };
+}
+
+/** 다음 판에 할 놀이를 바꾼다. 낱말 목록이 달라지므로 골라 둔 낱말은 전체로 되돌린다. */
+async function setGame(ctx: Ctx, p: Record<string, unknown>) {
+  const roomId = key(p.roomId);
+  await requireOwner(ctx, roomId);
+  const gameType = gameTypeOf(p.gameType);
+  await db().ref(`rooms/${roomId}`).update({ gameType, 'settings/wordIds': null });
+  return { gameType };
 }
 
 async function startGames(ctx: Ctx, p: Record<string, unknown>) {
@@ -526,15 +572,15 @@ async function startGames(ctx: Ctx, p: Record<string, unknown>) {
   if (Object.values(members || {}).some((m) => m.transferring)) throw bad('기기 교체를 먼저 마쳐 주세요.');
   if (!groups || !members) throw bad('모둠을 먼저 편성해 주세요.');
   const settings = normalizeSettings(room.settings);
-  const words = await teacherWords(room.ownerUid);
-  const { pairs, wanted } = pickPairs(words, settings, rng);
+  const gameType = gameTypeOf(room.gameType);
+  const { pairs, wanted } = await drawPairs(room.ownerUid, gameType, settings);
   if (pairs.length < 2) throw bad('사용할 낱말이 2쌍 이상 필요해요. 낱말 선택을 확인해 주세요.');
   const round = (room.round || 0) + 1;
   const updates: Record<string, unknown> = {};
   const ids: Record<string, boolean> = {};
   let players = 0;
   for (const [gid, g] of Object.entries(groups)) {
-    const node = buildGame(roomId, room, round, gid, g, members, pairs, ctx.now);
+    const node = buildGame(roomId, room, round, gid, g, members, pairs, gameType, ctx.now);
     if (!node) continue;
     updates[`games/${roomId}/${gid}`] = node;
     ids[gid] = true;
@@ -545,9 +591,12 @@ async function startGames(ctx: Ctx, p: Record<string, unknown>) {
   const old = await gameIds(roomId);
   for (const gid of old) if (!ids[gid]) updates[`games/${roomId}/${gid}`] = null;
   updates[`roomWords/${roomId}`] = Object.fromEntries(
-    pairs.map((w) => [w.id, { plain: w.plain, honorific: w.honorific, example: w.example || '' }]),
+    pairs.map((w): [string, RoomWord] => [
+      w.id,
+      { plain: w.plain, honorific: w.honorific, example: w.example || '', ...(w.base ? { base: w.base } : {}) },
+    ]),
   );
-  const summary = { id, round, groups: Object.keys(ids).length, players, pairs: pairs.length, wanted };
+  const summary = { id, round, groups: Object.keys(ids).length, players, pairs: pairs.length, wanted, gameType };
   updates[`roundWords/${roomId}/r${round}`] = updates[`roomWords/${roomId}`];
   updates[`rooms/${roomId}/lastStart`] = summary;
   Object.assign(updates, {
@@ -582,7 +631,7 @@ async function resetGroup(ctx: Ctx, p: Record<string, unknown>) {
     getRoom(roomId),
     getVal<Record<string, Member>>(`members/${roomId}`),
     getVal<Group>(`groups/${roomId}/${groupId}`),
-    getVal<Record<string, { plain: string; honorific: string; example: string }>>(`roomWords/${roomId}`),
+    getVal<Record<string, RoomWord>>(`roomWords/${roomId}`),
   ]);
   if (!group) throw notFound('없는 모둠이에요.');
   if (room.status === 'lobby') throw bad('게임이 시작된 뒤에 초기화할 수 있어요.');
@@ -590,10 +639,12 @@ async function resetGroup(ctx: Ctx, p: Record<string, unknown>) {
   const resetId = str(p.reqId, 64);
   if (current && resetId && current.priv.resetId === resetId) return { ok: true };
   if (current) checkInstance(current, p);
+  // 진행 중인 판의 놀이를 그대로 다시 한다. (설정에서 바꾼 놀이는 다음 판부터)
+  const gameType = gameTypeOf(current?.pub.gameType ?? room.lastStart?.gameType);
   let pairs: WordPair[];
   if (rw) pairs = Object.entries(rw).map(([id, w]) => ({ id, ...w, difficulty: 1 }));
-  else pairs = pickPairs(await teacherWords(room.ownerUid), normalizeSettings(room.settings), rng).pairs;
-  let node = buildGame(roomId, room, room.round || 1, groupId, group, members || {}, pairs, ctx.now);
+  else pairs = (await drawPairs(room.ownerUid, gameType, normalizeSettings(room.settings))).pairs;
+  let node = buildGame(roomId, room, room.round || 1, groupId, group, members || {}, pairs, gameType, ctx.now);
   if (!node) throw bad('이 모둠에 배정된 학생이 없어요.');
   if (room.paused) node = pause(node, ctx.now);
   if (resetId) node.priv.resetId = resetId;
@@ -752,8 +803,10 @@ const ACTIONS: Record<string, (ctx: Ctx, p: Record<string, unknown>) => Promise<
   chooseGroup,
   rps,
   flip: flipCard,
+  answer,
   tick: tickGame,
   createRoom,
+  setGame,
   startGames,
   rematch: startGames,
   pause: (c, p) => setPaused(c, p, true),
@@ -800,7 +853,7 @@ export async function handleRpc(
     const fn = ACTIONS[action];
     if (!fn) throw bad('알 수 없는 요청이에요.');
     const ctx: Ctx = { uid: token.uid, token, isTeacher: teacherAllowed(token), now: Date.now() };
-    const exclusive = ['chooseGroup', 'resolveDuplicate', 'kick', 'startGames', 'rematch', 'resetGroup', 'skipTurn',
+    const exclusive = ['chooseGroup', 'resolveDuplicate', 'kick', 'setGame', 'startGames', 'rematch', 'resetGroup', 'skipTurn',
       'removePlayer', 'pause', 'resume', 'endAll', 'showResults', 'backToLobby', 'deleteRoom'].includes(action);
     let result: unknown;
     if (exclusive) {

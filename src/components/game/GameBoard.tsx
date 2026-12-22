@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Pause, Timer, WifiOff } from 'lucide-react';
-import { TIMING, slotKey, type GamePub, type Presence, type Side } from '../../../shared/types';
+import { TIMING, slotKey, type GamePub, type Pick, type Presence, type Side } from '../../../shared/types';
 import { rpc, newReqId } from '../../lib/api';
 import { useServerNow, usePrevious } from '../../lib/hooks';
 import { sfx } from '../../lib/sound';
 import { cx, Dot, useToast } from '../ui';
-import { MemoryCard, type CardState } from './MemoryCard';
+import { BaseAskPanel } from './BaseAskPanel';
+import { MemoryCard, cardFront, type CardState, type DeckTone } from './MemoryCard';
 import { useFitGrid } from './useFitGrid';
 
 interface Props {
@@ -21,13 +22,20 @@ interface Props {
 
 interface Flight {
   id: string;
-  side: Side;
+  tone: DeckTone;
+  tilt: number;
   word: string;
   from: DOMRect;
   to: DOMRect;
 }
 
 const nameOf = (g: GamePub, uid?: string | null) => (uid && g.players[uid]?.name) || '친구';
+
+/** 받침 유무에 따라 알맞은 조사를 붙인다. (활용형 카드: '막으면과', '막고와') */
+const josa = (word: string, withFinal: string, without: string) => {
+  const c = word.charCodeAt(word.length - 1) - 0xac00;
+  return word + (c >= 0 && c <= 11171 && c % 28 ? withFinal : without);
+};
 
 /** 받침 유무에 따라 '이/가' */
 export const iGa = (name: string) => {
@@ -41,6 +49,7 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
   const toast = useToast();
   const now = useServerNow(100);
   const eff = game.paused && game.pausedAt ? game.pausedAt : now;
+  const single = game.gameType === 'base'; // 기본형 놀이: 카드가 한 더미
   const turn = game.turn;
   const claimed = game.claimed || {};
   const reveal = game.reveal && eff < game.reveal.hideAt ? game.reveal : null;
@@ -53,7 +62,8 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
   const [pending, setPending] = useState<{ side: Side; slot: number } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [nudgeSide, setNudgeSide] = useState<Side | null>(null);
-  const canPick = myTurn && !game.paused && unlocked && !pending;
+  const ask = turn?.ask && !inIntro ? turn.ask : null;
+  const canPick = myTurn && !game.paused && unlocked && !pending && !ask;
 
   // 응답(새 버전)이 오면 선택 대기 해제
   useEffect(() => setPending(null), [game.v]);
@@ -66,23 +76,28 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
   // 뒤집힐 때 글자가 갑자기 사라지지 않도록 마지막으로 보인 낱말을 기억
   const lastWord = useRef<Record<string, string>>({});
 
+  // 카드 자리와 뒤집은 카드 잇기: 한 더미에서는 첫 번째·두 번째 카드가 모두 같은 더미에 있다.
+  const hits = (picks: { L?: Pick | null; R?: Pick | null } | null | undefined, side: Side, slot: number) =>
+    single ? [picks?.L, picks?.R].find((p) => p?.slot === slot) : picks?.[side]?.slot === slot ? picks[side] : undefined;
+
   const cardInfo = (side: Side, slot: number): { state: CardState; word: string | null; by?: string | null } => {
     const k = slotKey(side, slot);
     const c = claimed[k];
     if (c) {
-      if (reveal?.ok && reveal[side].slot === slot && eff < flyStart) return { state: 'match', word: c.word };
+      if (reveal?.ok && hits(reveal, side, slot) && eff < flyStart) return { state: 'match', word: c.word };
       return { state: 'empty', word: null, by: nameOf(game, c.by) };
     }
     if (inPreview && game.preview) return { state: 'up', word: game.preview[side][slot] };
-    if (reveal && !reveal.ok && reveal[side].slot === slot) return { state: 'miss', word: reveal[side].word };
-    const pk = turn?.[side];
-    if (pk && pk.slot === slot && !inIntro) return { state: 'up', word: pk.word };
+    const missed = reveal && !reveal.ok ? hits(reveal, side, slot) : null;
+    if (missed) return { state: 'miss', word: missed.word };
+    const pk = hits(turn, side, slot);
+    if (pk && !inIntro) return { state: 'up', word: pk.word };
     return { state: 'down', word: lastWord.current[k] ?? null };
   };
 
   const pick = (side: Side, slot: number) => {
     if (!canPick) return;
-    if (turn?.[side]) {
+    if (!single && turn?.[side]) {
       setNudgeSide(side === 'L' ? 'R' : 'L');
       setTimeout(() => setNudgeSide(null), 600);
       setHint(side === 'L' ? '이번에는 주황색 카드에서 한 장을 골라 봐!' : '이번에는 파란색 카드에서 한 장을 골라 봐!');
@@ -95,6 +110,12 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
       toast(e.message, 'error');
     });
   };
+
+  const answer = (choice: string) =>
+    rpc('answer', { roomId, groupId, choice, instance: game.instance, expectedV: game.v, reqId: newReqId() }).catch((e) => {
+      toast(e.message, 'error');
+      throw e;
+    });
 
   // ── 효과음 ──
   const pickSig = `${turn?.uid}|${turn?.L?.slot ?? ''}|${turn?.R?.slot ?? ''}`;
@@ -137,8 +158,9 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
         if (!target) return;
         const items: Flight[] = [];
         for (const side of ['L', 'R'] as Side[]) {
-          const el = slotRefs.current[slotKey(side, r[side].slot)];
-          if (el) items.push({ id: `${r.id}${side}`, side, word: r[side].word, from: el.getBoundingClientRect(), to: target });
+          const el = slotRefs.current[slotKey(single ? 'L' : side, r[side].slot)];
+          const tone = single ? 'plum' : side === 'L' ? 'blue' : 'orange';
+          if (el) items.push({ id: `${r.id}${side}`, tone, tilt: side === 'L' ? -8 : 8, word: r[side].word, from: el.getBoundingClientRect(), to: target });
         }
         setFlights((f) => [...f, ...items]);
         setTimeout(() => setFlights((f) => f.filter((x) => !items.includes(x))), 1000);
@@ -161,7 +183,14 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
       };
     if (reveal) {
       const mine = reveal.by === myUid;
-      if (reveal.ok) return { text: mine ? '알맞은 높임말을 찾았어!' : `${iGa(nameOf(game, reveal.by))} 알맞은 짝을 찾았어!`, tone: 'green' as const };
+      const who = nameOf(game, reveal.by);
+      if (single && reveal.choice) {
+        return reveal.ok
+          ? { text: `${mine ? '정답이야!' : `${iGa(who)} 맞혔어!`} ${reveal.L.word}, ${reveal.R.word}의 기본형은 ‘${reveal.choice}’`, tone: 'green' as const }
+          : { text: `‘${reveal.choice}’는 기본형이 아니야. 카드 위치를 기억해 두자!`, tone: 'neutral' as const };
+      }
+      if (single) return { text: `${reveal.L.word}, ${josa(reveal.R.word, '은', '는')} 기본형이 달라. 카드 위치를 기억해 두자!`, tone: 'neutral' as const };
+      if (reveal.ok) return { text: mine ? '알맞은 높임말을 찾았어!' : `${iGa(who)} 알맞은 짝을 찾았어!`, tone: 'green' as const };
       return {
         text: mine ? '괜찮아! 다음 기회를 기다려 봐.' : '짝이 아니었어. 어떤 카드였는지 기억해 두자!',
         tone: 'neutral' as const,
@@ -173,13 +202,19 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
       return { text: `${who} 차례를 ${why} 다음 친구에게 넘겼어요.`, tone: 'neutral' as const };
     }
     if (!turn) return { text: '', tone: 'neutral' as const };
+    if (ask) {
+      return myTurn
+        ? { text: '짝을 찾았어! 이제 기본형을 골라 봐.', tone: 'blue' as const }
+        : { text: `${iGa(nameOf(game, turn.uid))} 짝을 찾았어! 기본형을 함께 생각해 봐.`, tone: 'neutral' as const };
+    }
     if (spectator) return { text: `${euiName(nameOf(game, turn.uid))} 차례예요.`, tone: 'neutral' as const };
     if (myTurn) {
+      if (single) return { text: turn.L ? `${josa(turn.L.word, '과', '와')} 기본형이 같은 카드를 찾아봐!` : '내 차례야! 카드를 골라 봐.', tone: 'blue' as const };
       const step = turn.L && !turn.R ? ' 이제 주황색 카드를 골라 봐.' : turn.R && !turn.L ? ' 이제 파란색 카드를 골라 봐.' : '';
       return { text: `내 차례야! 카드를 골라 봐.${step}`, tone: 'blue' as const };
     }
     return { text: `친구의 차례야! 카드 위치를 잘 기억해 봐.`, tone: 'neutral' as const };
-  }, [game, eff, inIntro, inPreview, reveal, recentEvent, turn, myTurn, myUid, spectator]);
+  }, [game, eff, inIntro, inPreview, reveal, recentEvent, turn, myTurn, myUid, spectator, single, ask]);
 
   const total = game.pairCount * 2;
   const claimedCount = Object.keys(claimed).length;
@@ -258,33 +293,37 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
 
       {/* 카드 영역 + 친구 점수 */}
       <div className="play-field flex min-h-0 flex-1 gap-3 p-3 portrait:flex-col">
-        <div className="card-pair relative grid min-h-0 min-w-0 flex-1 grid-cols-2 gap-3">
-          <CardPanel
-            side="L"
-            label="본래의 낱말"
-            count={game.pairCount}
-            info={cardInfo}
-            canPick={canPick}
-            active={myTurn && !turn?.L}
-            pending={pending}
-            onPick={pick}
-            slotRefs={slotRefs}
-            lastWord={lastWord}
-            nudge={nudgeSide === 'L'}
-          />
-          <CardPanel
-            side="R"
-            label="높임의 뜻이 있는 낱말"
-            count={game.pairCount}
-            info={cardInfo}
-            canPick={canPick}
-            active={myTurn && !turn?.R}
-            pending={pending}
-            onPick={pick}
-            slotRefs={slotRefs}
-            lastWord={lastWord}
-            nudge={nudgeSide === 'R'}
-          />
+        <div className={cx('card-pair relative grid min-h-0 min-w-0 flex-1 gap-3', single ? 'single grid-cols-1' : 'grid-cols-2')}>
+          {(single ? SINGLE_DECK : TWO_DECKS).map(({ side, tone, label }) => (
+            <CardPanel
+              key={side}
+              side={side}
+              tone={tone}
+              label={label}
+              count={single ? game.pairCount * 2 : game.pairCount}
+              info={cardInfo}
+              canPick={canPick}
+              active={myTurn && !ask && (single || !turn?.[side])}
+              pending={pending}
+              onPick={pick}
+              slotRefs={slotRefs}
+              lastWord={lastWord}
+              nudge={nudgeSide === side}
+            />
+          ))}
+          <AnimatePresence>
+            {ask && turn && eff >= ask.openAt && (
+              <BaseAskPanel
+                key={turn.startedAt}
+                turn={turn}
+                ask={ask}
+                name={nameOf(game, turn.uid)}
+                mine={myTurn}
+                disabled={game.paused}
+                onAnswer={answer}
+              />
+            )}
+          </AnimatePresence>
           <AnimatePresence>{inIntro && <OrderIntro game={game} myUid={myUid} />}</AnimatePresence>
         </div>
 
@@ -342,12 +381,12 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
               width: f.from.width * 0.3,
               height: f.from.height * 0.3,
               opacity: 0.2,
-              rotate: f.side === 'L' ? -8 : 8,
+              rotate: f.tilt,
             }}
             transition={{ duration: 0.75, ease: [0.4, 0, 0.2, 1] }}
             className={cx(
               'absolute flex items-center justify-center overflow-hidden rounded-xl border-2 font-extrabold shadow-lift',
-              f.side === 'L' ? 'border-sky-500 bg-sky-50 text-sky-700' : 'border-tang-500 bg-tang-50 text-tang-700',
+              cardFront(f.tone),
             )}
           >
             <span className="truncate px-1 text-sm">{f.word}</span>
@@ -367,8 +406,21 @@ export function GameBoard({ roomId, groupId, game, myUid, presence, spectator, t
   );
 }
 
+const TWO_DECKS: { side: Side; tone: DeckTone; label: string }[] = [
+  { side: 'L', tone: 'blue', label: '본래의 낱말' },
+  { side: 'R', tone: 'orange', label: '높임의 뜻이 있는 낱말' },
+];
+const SINGLE_DECK: typeof TWO_DECKS = [{ side: 'L', tone: 'plum', label: '기본형이 같은 낱말 두 장을 찾아요' }];
+
+const DECK_STYLE: Record<DeckTone, { box: string; active: string; dot: string; title: string }> = {
+  blue: { box: 'border-sky-200 bg-sky-50/60', active: 'border-sky-500 ring-2 ring-sky-500/25', dot: 'bg-sky-500', title: 'text-sky-700' },
+  orange: { box: 'border-tang-200 bg-tang-50/60', active: 'border-tang-500 ring-2 ring-tang-500/25', dot: 'bg-tang-500', title: 'text-tang-700' },
+  plum: { box: 'border-plum-200 bg-plum-50/60', active: 'border-plum-500 ring-2 ring-plum-500/25', dot: 'bg-plum-500', title: 'text-plum-700' },
+};
+
 function CardPanel({
   side,
+  tone,
   label,
   count,
   info,
@@ -381,6 +433,7 @@ function CardPanel({
   nudge,
 }: {
   side: Side;
+  tone: DeckTone;
   label: string;
   count: number;
   info: (side: Side, slot: number) => { state: CardState; word: string | null; by?: string | null };
@@ -393,19 +446,19 @@ function CardPanel({
   nudge: boolean;
 }) {
   const { ref, cols, w, h, gap } = useFitGrid(count);
-  const blue = side === 'L';
+  const style = DECK_STYLE[tone];
   return (
     <section
       className={cx(
         'deck flex min-h-0 min-w-0 flex-col rounded-2xl border p-2.5 transition-colors sm:p-3',
-        blue ? 'border-sky-200 bg-sky-50/60' : 'border-tang-200 bg-tang-50/60',
-        active && (blue ? 'border-sky-500 ring-2 ring-sky-500/25' : 'border-tang-500 ring-2 ring-tang-500/25'),
+        style.box,
+        active && style.active,
         nudge && 'nudge',
       )}
     >
       <div className="deck-title mb-2 flex items-center gap-2">
-        <span className={cx('size-3 rounded-sm shrink-0', blue ? 'bg-sky-500' : 'bg-tang-500')} />
-        <h3 className={cx('text-sm font-extrabold sm:text-base', blue ? 'text-sky-700' : 'text-tang-700')}>{label}</h3>
+        <span className={cx('size-3 rounded-sm shrink-0', style.dot)} />
+        <h3 className={cx('text-sm font-extrabold sm:text-base', style.title)}>{label}</h3>
       </div>
       <div ref={ref} className="flex min-h-0 flex-1 items-center justify-center">
         <div className="grid" style={{ gridTemplateColumns: `repeat(${cols}, ${w}px)`, gap }}>
@@ -419,7 +472,7 @@ function CardPanel({
                 ref={(el) => {
                   slotRefs.current[k] = el;
                 }}
-                side={side}
+                tone={tone}
                 word={c.word}
                 state={c.state}
                 width={w}

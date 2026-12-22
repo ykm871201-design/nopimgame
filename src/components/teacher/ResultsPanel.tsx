@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Crown, Download, Trash2 } from 'lucide-react';
 import type { GroupResult, Room, RoomWord } from '../../../shared/types';
+import { GAMES, gameTypeOf, pairText } from '../../../shared/games';
 import { rpc } from '../../lib/api';
 import { downloadCsv } from '../../lib/csv';
 import { useLive } from '../../lib/hooks';
@@ -19,8 +20,9 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
   const [pick, setPick] = useState<string | null>(null);
   const round = pick && rounds.includes(pick) ? pick : rounds[0];
   const data = round ? results.data![round] : null;
+  const isBase = Object.values(data || {}).some((g) => g.gameType === 'base');
 
-  const wordOf = useMemo(() => (id: string, r = round) =>
+  const wordOf = useMemo(() => (id: string, r = round): Pick<RoomWord, 'plain' | 'honorific' | 'base'> =>
     history.data?.[r]?.[id] ?? { plain: '원문 미보관', honorific: id }, [history.data, round]);
 
   const confused = useMemo(() => {
@@ -32,7 +34,11 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
   const maxMiss = confused[0]?.[1] ?? 1;
 
   const exportCsv = () => {
-    const rows: (string | number)[][] = [['회차', '모둠', '번호', '이름', '점수', '순위', '시도 횟수', '정답 횟수', '찾은 높임 표현', '헷갈린 낱말', '종료 방식']];
+    const rows: (string | number)[][] = [['회차', '모둠', '번호', '이름', '점수', '순위', '시도 횟수', '정답 횟수', '찾은 낱말', '헷갈린 낱말', '종료 방식', '놀이']];
+    const text = (id: string, r: string) => {
+      const w = wordOf(id, r);
+      return w.base ? `${w.base}(${w.plain}, ${w.honorific})` : `${w.plain}-${w.honorific}`;
+    };
     for (const r of rounds.slice().reverse()) {
       for (const g of Object.values(results.data![r]).sort((a, b) => a.groupName.localeCompare(b.groupName, 'ko', { numeric: true }))) {
         for (const p of Object.values(g.players || {}).sort((a, b) => a.number - b.number)) {
@@ -45,17 +51,18 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
             p.rank,
             p.tries,
             p.correct,
-            (p.found || []).map((id) => (`${wordOf(id, r).plain}-${wordOf(id, r).honorific}`)).join(' / '),
+            (p.found || []).map((id) => text(id, r)).join(' / '),
             Object.keys(p.missed || {})
-              .map((id) => (`${wordOf(id, r).plain}-${wordOf(id, r).honorific}`))
+              .map((id) => text(id, r))
               .join(' / '),
             g.endedBy === 'complete' ? '완료' : '강제 종료',
+            GAMES[gameTypeOf(g.gameType)].label,
           ]);
         }
       }
     }
     const d = new Date();
-    downloadCsv(`높임말기억탐험대_${room.title}_${d.getMonth() + 1}월${d.getDate()}일.csv`, rows);
+    downloadCsv(`${GAMES[gameTypeOf(room.gameType)].title.replaceAll(' ', '')}_${room.title}_${d.getMonth() + 1}월${d.getDate()}일.csv`, rows);
   };
 
   const removeRoom = async () => {
@@ -133,7 +140,7 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
           </div>
           <Panel className="p-5">
             <h3 className="mb-1 text-lg font-bold">학급 전체에서 헷갈린 낱말</h3>
-            <p className="mb-4 text-sm text-muted">짝이 아닌 카드를 고른 횟수예요. 수업 정리 때 함께 살펴보세요.</p>
+            <p className="mb-4 text-sm text-muted">{isBase ? '짝이 아닌 카드를 고르거나 기본형을 틀린 횟수예요.' : '짝이 아닌 카드를 고른 횟수예요.'} 수업 정리 때 함께 살펴보세요.</p>
             {confused.length === 0 ? (
               <p className="text-muted">헷갈린 낱말이 없어요.</p>
             ) : (
@@ -142,8 +149,14 @@ export function ResultsPanel({ roomId, room }: { roomId: string; room: Room }) {
                   <li key={id}>
                     <div className="mb-1 flex items-baseline justify-between text-sm">
                       <span className="font-bold">
-                        <span className="text-sky-700">{wordOf(id).plain}</span> <span className="text-muted">→</span>{' '}
-                        <span className="text-tang-700">{wordOf(id).honorific}</span>
+                        {isBase ? (
+                          <span className="text-plum-700">{pairText(wordOf(id))}</span>
+                        ) : (
+                          <>
+                            <span className="text-sky-700">{wordOf(id).plain}</span> <span className="text-muted">→</span>{' '}
+                            <span className="text-tang-700">{wordOf(id).honorific}</span>
+                          </>
+                        )}
                       </span>
                       <span className="font-semibold tabular-nums text-ink-soft">{n}번</span>
                     </div>

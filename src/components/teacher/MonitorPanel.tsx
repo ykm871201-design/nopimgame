@@ -166,6 +166,7 @@ function GroupCard({ roomId, gid, presence, onWatch }: { roomId: string; gid: st
     <Panel className={cx('flex flex-col gap-3 p-4', done && 'bg-leaf-50/40')}>
       <div className="flex items-center gap-2">
         <h3 className="text-lg font-extrabold">{g.groupName}</h3>
+        {g.gameType === 'base' && <Badge tone="plum">기본형</Badge>}
         <Badge tone={done ? 'green' : g.phase === 'rps' ? 'orange' : 'blue'}>{PHASE[g.phase]}</Badge>
         {g.paused && !done && <Badge tone="dark">정지</Badge>}
         {offline.length > 0 && !done && (

@@ -14,6 +14,8 @@ import { auth } from '../lib/firebase';
 import { rpc } from '../lib/api';
 import { useAuthUser, useLive } from '../lib/hooks';
 import { Button, FullCenter, Panel, Spinner, TextInput, useConfirm, useToast } from '../components/ui';
+import type { GameType } from '../../shared/types';
+import { GamePicker } from '../components/teacher/GamePicker';
 import { Logo } from './HomePage';
 
 const AUTH_ERRORS: Record<string, string> = {
@@ -127,6 +129,7 @@ export default function TeacherHomePage() {
   const isTeacher = !!user && !user.isAnonymous;
   const rooms = useLive<Record<string, { title: string; code: string; createdAt: number }>>(isTeacher ? `teacherRooms/${user!.uid}` : null);
   const [title, setTitle] = useState('');
+  const [gameType, setGameType] = useState<GameType>('honorific');
   const [busy, setBusy] = useState(false);
 
   if (loading) return <FullCenter><Spinner /></FullCenter>;
@@ -135,7 +138,7 @@ export default function TeacherHomePage() {
   const create = async () => {
     setBusy(true);
     try {
-      const r = await rpc<{ roomId: string }>('createRoom', { title: title.trim() || undefined });
+      const r = await rpc<{ roomId: string }>('createRoom', { title: title.trim() || undefined, gameType });
       nav(`/teacher/room/${r.roomId}`);
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -174,6 +177,9 @@ export default function TeacherHomePage() {
         </div>
         <Panel className="p-6">
           <h2 className="text-lg font-bold">새 놀이 방 만들기</h2>
+          <div className="mt-3">
+            <GamePicker value={gameType} onChange={setGameType} />
+          </div>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
             <TextInput placeholder="방 이름 (예: 3학년 2반 국어)" maxLength={40} value={title} onChange={(e) => setTitle(e.target.value)} />
             <Button variant="primary" size="lg" onClick={create} loading={busy} className="shrink-0">

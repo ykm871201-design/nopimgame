@@ -13,6 +13,9 @@ export const pairsFor = (d: Difficulty) => DIFFICULTIES.find((x) => x.id === d)?
 
 export type OrderMode = 'rps' | 'random';
 
+/** honorific = 높임말 짝 찾기(두 묶음), base = 낱말의 기본형 찾기(한 더미) */
+export type GameType = 'honorific' | 'base';
+
 export interface RoomSettings {
   groupSize: number; // 모둠당 인원 2~6 (기본 4)
   groupCount: number; // 0 = 인원에 맞춰 자동
@@ -89,11 +92,12 @@ export interface Room {
   groupingMode: GroupingMode;
   groupsLocked: boolean;
   settings: RoomSettings;
+  gameType?: GameType; // 다음에 시작할 놀이 (없으면 높임말)
   paused: boolean;
   pausedAt: number | null;
   round: number;
   operation?: { id: string; until: number };
-  lastStart?: { id: string; round: number; players: number; groups: number; pairs: number; wanted: number };
+  lastStart?: { id: string; round: number; players: number; groups: number; pairs: number; wanted: number; gameType?: GameType };
   gameIds?: Record<string, boolean> | null;
 }
 
@@ -121,7 +125,9 @@ export interface Presence {
 // ───────── 게임 상태 ─────────
 
 export type Phase = 'rps' | 'playing' | 'finished';
-export type Side = 'L' | 'R'; // L = 본래의 낱말(파랑), R = 높임의 뜻이 있는 낱말(주황)
+// 높임말 놀이: L = 본래의 낱말(파랑), R = 높임의 뜻이 있는 낱말(주황)
+// 기본형 놀이: 카드가 한 더미라서 카드 자리는 모두 L이고, turn/reveal의 L·R은 첫 번째·두 번째로 뒤집은 카드다.
+export type Side = 'L' | 'R';
 export type RpsChoice = 'rock' | 'paper' | 'scissors';
 
 export interface Pick {
@@ -135,6 +141,14 @@ export interface Turn {
   deadline: number | null;
   L?: Pick | null;
   R?: Pick | null;
+  ask?: BaseAsk | null;
+}
+
+/** 기본형 놀이: 짝을 찾은 학생이 기본형을 고르는 단계 */
+export interface BaseAsk {
+  options: string[];
+  changed: boolean; // 걷고·걸어서처럼 모양이 바뀌는 낱말인지 (힌트를 고르는 데 씀)
+  openAt: number; // 카드가 뒤집힌 뒤 보기를 보여 주는 시각
 }
 
 export interface Reveal {
@@ -144,6 +158,7 @@ export interface Reveal {
   R: Pick;
   ok: boolean;
   hideAt: number;
+  choice?: string; // 기본형 놀이에서 고른 기본형 (짝이 아니었으면 없음)
 }
 
 export interface Claim {
@@ -188,6 +203,7 @@ export interface FinalResult {
 }
 
 export interface GamePub {
+  gameType: GameType;
   instance?: string;
   v: number;
   round: number;
@@ -219,9 +235,10 @@ export interface GamePub {
 
 export interface GamePriv {
   resetId?: string;
-  L: string[]; // slot -> pairId
+  L: string[]; // slot -> pairId (기본형 놀이는 모든 카드가 여기에 있고 R은 비어 있다)
   R: string[];
-  words: Record<string, { plain: string; honorific: string }>;
+  faces?: string[]; // 기본형 놀이: slot -> 카드에 적힌 활용형
+  words: Record<string, { plain: string; honorific: string; base?: string; options?: string[] }>;
   rpsChoices: Record<string, RpsChoice> | null;
   stats: Record<string, PlayerStat>;
   reqs: Record<string, string> | null; // uid -> 마지막으로 처리한 요청 ID
@@ -233,12 +250,14 @@ export interface GameNode {
 }
 
 export interface RoomWord {
-  plain: string;
-  honorific: string;
+  plain: string; // 기본형 놀이에서는 첫 번째 활용형
+  honorific: string; // 기본형 놀이에서는 두 번째 활용형
   example: string;
+  base?: string; // 기본형 놀이에만 있음
 }
 
 export interface GroupResult {
+  gameType?: GameType;
   round: number;
   groupName: string;
   endedAt: number;
@@ -268,6 +287,8 @@ export const TIMING = {
   timeoutPauseMs: 900,
   offlineSkipMs: 20000,
   lockToleranceMs: 150,
+  askDelayMs: 900, // 두 번째 카드를 본 뒤 기본형 보기를 여는 시간
+  askMinMs: 15000, // 기본형을 고를 시간은 적어도 이만큼 준다
 };
 
 export const slotKey = (side: Side, slot: number) => `${side}${slot}`;

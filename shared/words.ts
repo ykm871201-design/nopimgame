@@ -7,6 +7,7 @@ export interface WordPair {
   honorific: string; // 높임의 뜻이 있는 낱말
   example: string; // 바르게 쓰는 예문
   difficulty: 1 | 2 | 3;
+  base?: string; // 기본형 놀이에서 고른 두 활용형(plain, honorific)의 기본형
 }
 
 export const DEFAULT_WORDS: WordPair[] = [
